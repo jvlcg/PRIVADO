@@ -874,6 +874,58 @@ class CentralRespostaGuardada(unittest.TestCase):
         self.assertIn("gasto", dados["sugestoes"][0])
 
 
+class ReservaDeGpu(unittest.TestCase):
+    """Cofre e Studio pedem a placa antes de usar; o modo jogo nega; os modelos do chat saem para abrir espaco."""
+
+    def setUp(self):
+        central.RESERVAS.clear()
+        self.placa = {"vram_total_gb": 12.0, "vram_usada_gb": 1.7, "watts": 30}
+        self.trocas = [mock.patch.object(central, "placa", side_effect=lambda: dict(self.placa)),
+                       mock.patch.object(central, "MODO_JOGO", Path(_PASTA_DOS_TESTES.name) / "sem-modo-jogo.txt"),
+                       mock.patch.object(central.time, "sleep", lambda s: None)]
+        for t in self.trocas:
+            t.start()
+
+    def tearDown(self):
+        for t in self.trocas:
+            t.stop()
+        central.RESERVAS.clear()
+
+    def test_reserva_conta_e_libera(self):
+        r = central.gpu_reservar("Studio", 6000, 5, "render")
+        self.assertTrue(r["ok"])
+        e = central.gpu_estado()
+        self.assertEqual(e["reservado_mb"], 6000)
+        self.assertNotIn("token", str(e["reservas"]))                       # o token nunca aparece no estado
+        self.assertFalse(central.gpu_reservar("Cofre", 6000, 5)["ok"])      # 12288 - 512 - 6000 < 6000
+        self.assertTrue(central.gpu_liberar(r["token"])["ok"])
+        self.assertFalse(central.gpu_liberar(r["token"])["ok"])
+        self.assertTrue(central.gpu_renovar("inventado")["ok"] is False)
+
+    def test_descarrega_o_chat_quando_falta_vram(self):
+        self.placa["vram_usada_gb"] = 9.0
+        def descarregou(m):
+            self.placa["vram_usada_gb"] = 1.7
+            return {"ok": True}
+        with mock.patch.object(central, "modelos_na_memoria", return_value=[{"id": "gemma-4-12b-qat", "estado": "loaded"}]), \
+             mock.patch.object(central, "descarregar", side_effect=descarregou) as d:
+            self.assertFalse(central.gpu_reservar("baixa", 6000, 1)["ok"])  # prioridade baixa nao derruba o chat
+            d.assert_not_called()
+            r = central.gpu_reservar("Studio", 6000, 5)
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["descarregados"], ["gemma-4-12b-qat"])
+
+    def test_modo_jogo_e_pedido_grande_demais_negam(self):
+        with mock.patch.object(central, "MODO_JOGO", Path(__file__)):      # um arquivo que existe = modo jogo ligado
+            self.assertIn("Modo jogo", central.gpu_reservar("Studio", 100)["texto"])
+        self.assertFalse(central.gpu_reservar("Studio", 50000)["ok"])
+
+    def test_reserva_vence_sozinha(self):
+        r = central.gpu_reservar("Studio", 1000, 5, segundos=30)
+        central.RESERVAS[r["token"]]["expira"] = time.time() - 1
+        self.assertEqual(central.gpu_estado()["reservado_mb"], 0)
+
+
 class PapeisDoCofre(unittest.TestCase):
     """Atualizar um modelo e trocar o modelo de um papel: tudo segue o papel na hora, e o anterior fica para voltar."""
 

@@ -29,6 +29,8 @@ PADRAO = {
     "traducao": "translategemma-12b", "documentos": "glm-ocr", "leve": "gemma-4-e4b",
     "busca": "qwen3-embedding-0.6b", "reordenar": "qwen3-reranker-0.6b",
     "transcricao": "whisper-large-v3-turbo", "voz": "piper-pt-br", "imagem": "z-image-turbo",
+    # Papeis do editor de video Studio (outro programa, que pede o modelo pelo papel).
+    "studio-agente": "gemma-4-12b-qat", "studio-visao": "gemma-4-12b-qat", "studio-embeddings": "qwen3-embedding-0.6b",
 }
 
 

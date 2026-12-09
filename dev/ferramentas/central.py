@@ -20,6 +20,7 @@ import ctypes
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -187,6 +188,7 @@ def estado() -> dict:
         "modelos": modelos_na_memoria() if ligados["chat"] else [],
         "modo_jogo": MODO_JOGO.exists(),
         "troca": troca_em_andamento(),
+        "reservas_gpu": gpu_estado(fresco=False)["reservas"],
         "vigia": vigia_ligada(),
         "gasto_mes": texto_gasto_mes(),
         "gasto_mes_wh": round(sabio.gasto_mes()["wh"], 3),
@@ -480,6 +482,10 @@ def ligar(nome: str) -> dict:
         return {"ok": True, "texto": "ja estava ligado"}
     if time.time() - LIGANDO.get(nome, 0) < ESPERA_LIGAR:
         return {"ok": True, "texto": "ja esta ligando"}
+    if nome == "comfyui":  # o que mais pesa na placa: reserva antes (e respeita o que o Studio reservou)
+        r = gpu_reservar("Cofre: ComfyUI", 8192, 5, "imagem, vídeo, música e 3D", RESERVA_MAX_S)
+        if not r["ok"]:
+            return {"ok": False, "texto": f"placa de vídeo ocupada: {r['texto']}"}
     # Janela propria e minimizada, como no menu: fechar a Central nao derruba o servico.
     info = subprocess.STARTUPINFO()
     info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -582,6 +588,91 @@ def descarregar(modelo: str) -> dict:
     return {"ok": True, "texto": f"{modelo} descarregado"}
 
 
+# ---------- Reserva de GPU (Cofre e Studio) ----------
+# Quem vai usar a placa pede antes: POST /api/gpu/reservar {quem, vram_mb, prioridade, motivo, segundos?}. Se a VRAM
+# disponivel nao bastar e a prioridade for de "pode tirar" (>= PRIORIDADE_DESCARREGA), a Central tira da memoria os
+# modelos do llama-server (eles voltam sozinhos na proxima pergunta) e tenta de novo. Uma reserva nunca derruba outra.
+# O modo jogo nega todas. Cada reserva vence sozinha (padrao 10 min, maximo 2 h): quem esquece de liberar nao trava a
+# placa. Disponivel = total - folga - max(em uso, soma das reservas): quem reservou e ja carregou nao conta duas vezes.
+RESERVAS: dict[str, dict] = {}
+TRAVA_RESERVAS = threading.Lock()
+RESERVA_PADRAO_S, RESERVA_MAX_S = 600, 7200
+FOLGA_VRAM_MB = 512
+PRIORIDADE_DESCARREGA = 3  # 0 a 10; abaixo disso a reserva so usa o que ja esta livre
+
+
+def _reservas_vivas() -> list[dict]:
+    agora = time.time()
+    for t in [t for t, r in RESERVAS.items() if r["expira"] <= agora]:
+        del RESERVAS[t]
+    return list(RESERVAS.values())
+
+
+def _publica(r: dict) -> dict:
+    return {k: r[k] for k in ("quem", "vram_mb", "prioridade", "motivo")} | {"expira_em": datetime.fromtimestamp(r["expira"]).isoformat(timespec="seconds")}
+
+
+def gpu_estado(fresco: bool = True) -> dict:
+    if fresco:
+        _placa["quando"] = 0.0
+    p = placa()
+    with TRAVA_RESERVAS:
+        vivas = _reservas_vivas()
+    reservado = sum(r["vram_mb"] for r in vivas)
+    if not p:
+        return {"placa": False, "reservas": [_publica(r) for r in vivas], "reservado_mb": reservado, "modo_jogo": MODO_JOGO.exists()}
+    total, usada = int(p["vram_total_gb"] * 1024), int(p["vram_usada_gb"] * 1024)
+    return {"placa": True, "total_mb": total, "usada_mb": usada, "livre_mb": total - usada, "reservado_mb": reservado,
+            "disponivel_mb": max(0, total - FOLGA_VRAM_MB - max(usada, reservado)), "modo_jogo": MODO_JOGO.exists(),
+            "reservas": [_publica(r) for r in vivas]}
+
+
+def gpu_reservar(quem: str, vram_mb: int, prioridade: int = 5, motivo: str = "", segundos: int = RESERVA_PADRAO_S) -> dict:
+    if MODO_JOGO.exists():
+        return {"ok": False, "texto": "Modo jogo ligado: a placa está reservada para o jogo."}
+    e = gpu_estado()
+    if not e["placa"]:
+        return {"ok": False, "texto": "Não deu para ler a placa de vídeo (nvidia-smi)."}
+    if vram_mb > e["total_mb"] - FOLGA_VRAM_MB:
+        return {"ok": False, "texto": f"Pedido maior que a placa ({e['total_mb']} MB).", "disponivel_mb": e["disponivel_mb"]}
+    descarregados = []
+    if e["disponivel_mb"] < vram_mb and prioridade >= PRIORIDADE_DESCARREGA:
+        for m in modelos_na_memoria():  # tira os modelos do llama-server; voltam sozinhos na proxima pergunta
+            try:
+                descarregar(m["id"])
+                descarregados.append(m["id"])
+            except Exception:
+                pass
+        for _ in range(20):  # a placa demora um pouco para devolver a memoria
+            e = gpu_estado()
+            if e["disponivel_mb"] >= vram_mb or not descarregados:
+                break
+            time.sleep(0.5)
+    if e["disponivel_mb"] < vram_mb:
+        return {"ok": False, "texto": f"Sem VRAM: {e['disponivel_mb']} MB disponíveis, {vram_mb} MB pedidos.",
+                "disponivel_mb": e["disponivel_mb"], "reservas": e["reservas"], "descarregados": descarregados}
+    token = secrets.token_urlsafe(18)
+    r = {"quem": quem, "vram_mb": vram_mb, "prioridade": prioridade, "motivo": motivo,
+         "expira": time.time() + max(30, min(int(segundos), RESERVA_MAX_S))}
+    with TRAVA_RESERVAS:
+        RESERVAS[token] = r
+    return {"ok": True, "token": token, "expira_em": _publica(r)["expira_em"], "descarregados": descarregados}
+
+
+def gpu_renovar(token: str, segundos: int = RESERVA_PADRAO_S) -> dict:
+    with TRAVA_RESERVAS:
+        r = RESERVAS.get(token) if token in {t for t in RESERVAS if RESERVAS[t]["expira"] > time.time()} else None
+        if not r:
+            return {"ok": False, "texto": "Reserva não encontrada (venceu ou foi liberada)."}
+        r["expira"] = time.time() + max(30, min(int(segundos), RESERVA_MAX_S))
+        return {"ok": True, "expira_em": _publica(r)["expira_em"]}
+
+
+def gpu_liberar(token: str) -> dict:
+    with TRAVA_RESERVAS:
+        return {"ok": RESERVAS.pop(token, None) is not None}
+
+
 class Central(BaseHTTPRequestHandler):
     server_version = "CentralDoCofre/1"
 
@@ -633,6 +724,8 @@ class Central(BaseHTTPRequestHandler):
             self._json(200, saude_do_cofre())
         elif rota == "/api/papeis":
             self._json(200, papeis_painel())
+        elif rota == "/api/gpu":
+            self._json(200, gpu_estado())
         elif rota == "/api/ficha":
             # Dado de saude da familia: mesma barreira da chave (so esta pagina le, nunca outro site).
             if self.headers.get("Sec-Fetch-Site") == "cross-site":
@@ -684,6 +777,17 @@ class Central(BaseHTTPRequestHandler):
                 self._json(200, manter_modelo(corpo["papel"]))
             elif self.path == "/api/kit":
                 self._json(200, montar_kit())
+            elif self.path == "/api/gpu/reservar" and isinstance(corpo.get("vram_mb"), int) and corpo["vram_mb"] > 0 \
+                    and 0 < len(str(corpo.get("quem") or "").strip()) <= 60:
+                r = gpu_reservar(str(corpo["quem"]).strip(), corpo["vram_mb"], int(corpo.get("prioridade", 5)),
+                                 str(corpo.get("motivo") or "")[:200], int(corpo.get("segundos") or RESERVA_PADRAO_S))
+                self._json(200 if r["ok"] else 409, r)
+            elif self.path == "/api/gpu/renovar" and corpo.get("token"):
+                r = gpu_renovar(str(corpo["token"]), int(corpo.get("segundos") or RESERVA_PADRAO_S))
+                self._json(200 if r["ok"] else 404, r)
+            elif self.path == "/api/gpu/liberar" and corpo.get("token"):
+                r = gpu_liberar(str(corpo["token"]))
+                self._json(200 if r["ok"] else 404, r)
             elif self.path == "/api/agora":
                 AGORA.set()
                 PEDIU_AGORA.set()

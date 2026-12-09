@@ -201,6 +201,48 @@
       "modelo": "z-image-turbo",
       "anterior": "",
       "trocado_em": ""
+    },
+    {
+      "id": "studio-agente",
+      "nome": "Agente do Studio",
+      "grupo": "Studio",
+      "uso": "O modelo que o editor de vídeo Studio usa para conversar e chamar ferramentas (tool calling).",
+      "tipos": [
+        "llm"
+      ],
+      "motor": "llama.cpp",
+      "troca": "automatica",
+      "modelo": "gemma-4-12b-qat",
+      "anterior": "",
+      "trocado_em": ""
+    },
+    {
+      "id": "studio-visao",
+      "nome": "Visão do Studio",
+      "grupo": "Studio",
+      "uso": "O modelo que o Studio usa para descrever quadros e imagens do vídeo (precisa entender imagem).",
+      "tipos": [
+        "llm"
+      ],
+      "motor": "llama.cpp",
+      "troca": "automatica",
+      "modelo": "gemma-4-12b-qat",
+      "anterior": "",
+      "trocado_em": ""
+    },
+    {
+      "id": "studio-embeddings",
+      "nome": "Busca do Studio",
+      "grupo": "Studio",
+      "uso": "Vetores para o Studio achar trechos, cenas e legendas parecidos.",
+      "tipos": [
+        "embeddings"
+      ],
+      "motor": "llama.cpp",
+      "troca": "automatica",
+      "modelo": "qwen3-embedding-0.6b",
+      "anterior": "",
+      "trocado_em": ""
     }
   ]
 }

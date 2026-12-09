@@ -1779,13 +1779,14 @@ function imprimirFicha() {
 
 // ---------- Modelos: quem faz o que (papeis) ----------
 // Atualizar = trocar o modelo de um papel. A troca baixa, confere e testa antes (trocar-modelo.ps1); a ilha mostra.
-const ICONE_GRUPO_PAPEL = { 'Responder': ['perguntar', 'azul'], 'Especialistas': ['conselho', 'roxo'], 'Busca': ['procurar', 'ciano'], 'Voz e imagem': ['criar', 'rosa'] };
+const ICONE_GRUPO_PAPEL = { 'Responder': ['perguntar', 'azul'], 'Especialistas': ['conselho', 'roxo'], 'Busca': ['procurar', 'ciano'], 'Voz e imagem': ['criar', 'rosa'], 'Studio': ['criar', 'laranja'] };
 // Como nos Ajustes do iPhone: cada papel com o seu icone e a sua cor (o do grupo vale para um papel novo).
 const ICONE_PAPEL = {
   principal: ['biblioteca', 'azul'], rapida: ['energia', 'laranja'], profundo: ['lampada', 'roxo'], 'segunda-opiniao': ['chat', 'ciano'],
   codigo: ['codigo', 'cinza'], medicina: ['cruz', 'vermelho'], traducao: ['globo', 'azul'], documentos: ['documento', 'verde'],
   leve: ['notebook', 'cinza'], busca: ['procurar', 'roxo'], reordenar: ['ordenar', 'ciano'], transcricao: ['onda', 'rosa'],
   voz: ['som', 'laranja'], imagem: ['criar', 'rosa'],
+  'studio-agente': ['chat', 'laranja'], 'studio-visao': ['criar', 'laranja'], 'studio-embeddings': ['procurar', 'laranja'],
 };
 function iconeDoPapel(p) { return ICONE_PAPEL[p.id] || ICONE_GRUPO_PAPEL[p.grupo] || ['modelos', 'cinza']; }
 const ONDE_RODA = { placa: ['cabe na placa', 'cabe-placa'], ram: ['placa e RAM, mais lento', 'cabe-ram'], grande: ['grande demais para este PC', 'cabe-grande'] };

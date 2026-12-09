@@ -239,6 +239,7 @@ O menu agrupa as opções em Usar, Criar, Energia, Manter, Levar e Modelos e mos
 | 19. Vigia de desligar | desliga o PC parado depois que o Claude termina (veja "Para gastar menos") | janela própria | economiza |
 | 20. Kit de bolso | o essencial num pen drive, conferido, para usar sem este PC no iPhone, no Android ou em qualquer computador (veja "Kit de bolso") | no terminal | ~114 Wh ≈ R$ 0,14 por kit de 16 GB (~1 h num pen drive USB 2.0) |
 | 21. Modelos | quem faz o quê; trocar o modelo de um papel, voltar ou manter (veja "Modelos: trocar e atualizar") | no terminal | ~3,5 Wh por troca com teste |
+| 22. Simulado sem internet | com a internet desligada, testa sozinho busca, resposta, ferramentas, fonte, voz e transcrição | no terminal | ~8 Wh ≈ R$ 0,01 |
 
 **Responder agora.** Toda ferramenta que pensa por muito tempo tem como parar e receber a resposta com o que já foi encontrado. No conselho e na Central é o botão **Responder agora**, que aparece enquanto a IA trabalha; no terminal (opções 4 e 5), o primeiro Ctrl+C faz o mesmo e o segundo cancela. A IA que estiver falando para na hora (a placa deixa de gastar), o relator escreve sem raciocinar com o que as outras já disseram e a resposta avisa quantas IAs tinham respondido. Se nada tiver sido achado ainda, vem uma resposta rápida, sem fontes, marcada como tal.
 
@@ -319,6 +320,7 @@ Testado neste PC de 25/10 a 17/11/2026:
 | Ideias de projetos parecidos (17/11) | um modelo falso repetindo a mesma frase 400 vezes foi cortado em menos de 4 voltas, e o servidor parou de gerar; citações inventadas saíram; o teto de 1 Wh disparou o Responder agora uma vez; saúde do cofre com as datas reais dos registros; 59 testes passando | na hora |
 | Ficha médica, SOS e navegação do iPhone (17/11) | a IA recebeu a alergia da Ana ("banana" não puxou a Ana); SOS e ficha conferidos sem gravar nada de teste; 5 abas e Mais no celular; folha fechada arrastando para baixo; Ctrl+, abriu os Ajustes; texto Maior sem rolagem lateral; procura em grupos; 62 testes passando | na hora |
 | Kit de bolso no pen drive (17/11) | 46 bibliotecas (16,4 GB) num pen drive USB 2.0 de 16 GB em exFAT, copiadas a 6,4 MB/s e relidas do próprio pen drive a ~20 MB/s, sem nenhuma falha; antes, numa pasta de teste, a segunda rodada pulou tudo em 1,3 s, o leitor abriu e a busca por idioma achou 25 artigos em inglês e 8 em português, e o conferidor bateu os 20 arquivos | 57 min; ~114 Wh ≈ R$ 0,14 |
+| Reserva de GPU e tool calling (09/12) | reserva de 4 GB aceita na placa real, a de 9 GB recusada (409), liberada; pedido sem JSON recusado; tool calling: gemma-4-12b-qat chamou as duas ferramentas de uma vez, gpt-oss-20b uma por rodada; ensaio do simulado sem internet com 7 de 7 (com internet, não conta) | 2,8 s e 2,2 + 2,0 s; ~5 Wh |
 | Trocar modelos por papel (17/11) | "PC fraco" trocado pela Central (Gemma 4 E4B por Qwen3.5 0.8B) e desfeito com "Voltar ao anterior"; a ilha mostrou o resultado e a lista se atualizou sozinha; o conselho e as sugestões do Início seguiram os papéis; os candidatos vêm na ordem do que cabe na placa; pedido sem JSON ou com papel inválido recusado; 69 testes passando | na hora |
 
 Pelo terminal, com o ComfyUI aberto: `gerar.ps1 -Imagem "..."`, `gerar.ps1 -Video "..."` ou `gerar.ps1 -Animar -Foto x.png -Movimento y.mp4` (menu, opção 7). Exemplos em `A:\dev\midia-gerada`.
@@ -463,6 +465,27 @@ A troca é segura em quatro passos:
 2. Baixa, se faltar, conferindo o SHA-256 de cada arquivo.
 3. Testa: liga o modelo numa porta só dele, faz uma pergunta curta e mede a velocidade. Se ele não responder, nada é trocado. No modo jogo, a troca pula o teste.
 4. Troca e guarda o anterior. **Voltar ao anterior** desfaz na hora. **Manter o novo** tira o anterior da volta; se nenhum outro papel nem o conselho usar o anterior, os arquivos dele vão para `_para-apagar` (apague você com Shift+Delete) e a sincronização não o baixa de novo.
+
+### Integração com outros programas (o editor Studio)
+
+**Papéis do Studio** (grupo Studio, em `papeis.json` e na seção Modelos): `studio-agente` (gemma-4-12b-qat), `studio-visao` (gemma-4-12b-qat) e `studio-embeddings` (qwen3-embedding-0.6b). O Studio pede o modelo pelo papel e passa a usar o novo quando você troca.
+
+**Reserva de GPU** (Central, porta 8070, só deste PC e só com JSON). Quem vai usar a placa pede antes:
+
+| Chamada | Corpo | Resposta |
+| --- | --- | --- |
+| `POST /api/gpu/reservar` | `{"quem", "vram_mb", "prioridade" (0 a 10, padrão 5), "motivo", "segundos" (padrão 600, máximo 7200)}` | `{"ok": true, "token", "expira_em", "descarregados"}`; sem espaço: HTTP 409 com o disponível e as reservas |
+| `POST /api/gpu/renovar` | `{"token", "segundos"}` | `{"ok", "expira_em"}` |
+| `POST /api/gpu/liberar` | `{"token"}` | `{"ok"}` |
+| `GET /api/gpu` | | total, em uso, reservado, disponível e as reservas (sem os tokens) |
+
+Disponível = total − 512 MB de folga − o maior entre o que está em uso e a soma das reservas. Se não bastar e a prioridade for 3 ou mais, a Central tira da memória os modelos do servidor de chat (eles voltam sozinhos na próxima pergunta) e tenta de novo. Uma reserva nunca derruba outra. O modo jogo nega todas. Cada reserva vence sozinha: quem esquece de liberar não trava a placa. O próprio cofre usa a reserva ao ligar o ComfyUI (8 GB). As reservas ficam na memória da Central: fechá-la apaga todas.
+
+**Tool calling medido em 09/12/2026** (`testar-ferramentas.ps1`, uma pergunta com duas ferramentas; registro em `A:\logs\teste-ferramentas.csv`): o gemma-4-12b-qat chamou as duas na mesma resposta, com argumentos válidos (2,8 s); o gpt-oss-20b chama uma por vez e acertou a segunda na rodada seguinte, depois de receber o resultado da primeira (2,2 s + 2,0 s). Para outros modelos: `testar-ferramentas.ps1 -Modelo <id>`.
+
+**Busca na biblioteca por outro programa:** o `/search?books.filter.lang=por` direto do Kiwix responde 400, porque o Stack Overflow em português está marcado com dois idiomas (eng,por) e o Kiwix recusa buscar em livros de idiomas diferentes juntos. Use a busca do cofre (`perguntar.ps1 "..." -Modo buscar`, ou o `sabio.py`), que separa esses livros, ou filtre por livro (`books.name=`).
+
+**Simulado sem internet automático** (menu 22, `simulado-offline.ps1`): com o cabo ou o Wi-Fi desligado, ele confere que não há DNS nem conexão por IP e testa a Central, a busca, uma resposta rápida, uma chamada de ferramenta, uma pergunta com fonte, a voz e a transcrição. O resultado entra em `A:\logs\simulados.csv`, e a saúde do cofre fica em dia. Com `-Ensaio` roda com internet só para conferir o roteiro, sem anotar.
 
 Cada troca fica anotada em `A:\logs\trocas-de-modelo.csv`. Um modelo que ainda não está no catálogo entra como sempre (um bloco em `modelos.json`, com o `repo` e os `arquivos`) e já aparece como candidato no papel do tipo dele. O conselho também segue os papéis: na seção `conselho` do catálogo, "@principal" quer dizer "o modelo do papel principal".
 

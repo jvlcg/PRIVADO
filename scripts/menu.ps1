@@ -86,6 +86,9 @@ $opcoes = @(
                }
            }
        } }
+
+    @{ n = 22; grupo = 'SEM INTERNET'; nome = 'Simulado sem internet, automático (desligue a internet antes)'; tarefa = 'simulado-offline'
+       acao = { & "$PSScriptRoot\simulado-offline.ps1" } }
 )
 # Palavras que acham cada opção quando você digita uma palavra em vez do número.
 $chaves = @{
@@ -97,6 +100,7 @@ $chaves = @{
     16 = 'integridade sha256 conferir'; 17 = 'catalogo lista modelos'; 18 = 'testar teste testes'; 19 = 'desligar vigia ocioso dormir'
     20 = 'kit bolso pen drive pendrive usb iphone celular android levar emergencia'
     21 = 'trocar modelo modelos papel papeis atualizar upgrade substituir quem faz'
+    22 = 'simulado offline sem internet teste desligado'
 }
 # No modo jogo só funcionam as opções que não ligam IA nem pesam no PC (o kit só copia, com prioridade baixa;
 # a troca de modelo pula o teste da placa no modo jogo).

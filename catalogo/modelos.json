@@ -58,6 +58,8 @@
       "vigia":        { "wh": 0, "unidade": "", "texto": "economiza: desliga o PC esquecido ligado" },
       "gigante":      { "wh": 23, "watts": 170, "unidade": "por pergunta a um modelo do HD (gpt-oss-120b, Nemotron)", "origem": "estimado (~8 min com o carregamento)" },
       "kit-de-bolso": { "wh": 114, "watts": 120, "unidade": "por kit de 16 GB (~1 h num pen drive USB 2.0)", "origem": "medido em 17/11/2026: 57 min, gravando a 6,4 MB/s" },
+      "simulado-offline": { "wh": 8, "watts": 150, "unidade": "por simulado (~3 min)", "origem": "medido no ensaio de 09/12/2026" },
+      "testar-ferramentas": { "wh": 0.6, "watts": 170, "unidade": "por modelo testado", "origem": "medido em 09/12/2026" },
       "trocar-modelo": { "wh": 3.5, "watts": 170, "unidade": "por troca com teste (baixar soma ~25 Wh a cada 10 GB)", "origem": "estimado: ~75 s de teste na placa" }
     }
   },
