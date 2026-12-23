@@ -2105,6 +2105,30 @@ class MedidasDaEtapaUm(unittest.TestCase):
         with self.assertRaises(AssertionError):                                    # sem opcao nenhuma, a medida e a do servidor de modelos
             secoes()
 
+    def test_noutra_maquina_nada_fala_com_a_central_nem_leva_a_chave(self):
+        # Com o SSD ligado num PC emprestado, as portas 8070 e 8080 de la nao sao do cofre: quem escutar nelas nao pode
+        # receber pedido nosso, muito menos a chave. La, a medida so usa o servidor temporario, que tem chave propria.
+        m = self.medir
+        pedidos = []
+        proibida = AssertionError("leu a chave do cofre numa máquina que não é a dele")
+        with mock.patch.object(m, "OUTRA_MAQUINA", True), mock.patch.object(m.sabio, "chave_api", side_effect=proibida), \
+             mock.patch.object(m, "http", side_effect=lambda *a, **k: pedidos.append(a) or ({}, 0.0, 200)):
+            with m.placa_reservada("medindo num PC emprestado"):
+                pass
+            with m.placa_reservada("medindo num PC emprestado", vram_mb=2500):
+                pass
+            self.assertEqual(m.no_roteador(), [])
+            m.esvaziar_roteador()
+        self.assertEqual(pedidos, [])
+        import contextlib
+        import io
+        erros = io.StringIO()
+        with mock.patch.object(sys, "argv", ["medir.py", "gemma-4-e2b", "--maquina", "notebook-de-prova"]), \
+             mock.patch.object(m, "MEDIDAS", m.MEDIDAS), mock.patch.object(m, "OUTRA_MAQUINA", False), \
+             mock.patch.object(m, "http", side_effect=proibida), contextlib.redirect_stderr(erros):
+            self.assertEqual(m.main(), 2)                                          # pelo servidor de modelos do cofre, la, nao
+        self.assertIn("--maquina", erros.getvalue())
+
     def test_cada_maquina_tem_o_seu_arquivo_de_medidas(self):
         m = self.medir
         catalogo = m.RAIZ / "catalogo"

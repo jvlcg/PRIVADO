@@ -67,6 +67,9 @@ MEDIDAS = RAIZ / "catalogo" / "medidas.json"
 CENTRAL = os.environ.get("COFRE_CENTRAL", "http://127.0.0.1:8070")
 SEM_JANELA = 0x08000000
 PORTA_TEMPORARIA = 8098
+# Verdadeiro quando a medida roda noutra maquina (--maquina, o SSD ligado num PC emprestado). La, as portas 8070 e
+# 8080 nao sao do cofre: nada fala com elas e a chave do cofre nao e lida nem enviada.
+OUTRA_MAQUINA = False
 CONTEXTO_TEMPORARIO = 8192
 # O mesmo texto em todas as medidas: cerca de 600 tokens para ler e 128 para escrever ("pergunta padrao").
 TEXTO = "O editor de video corta os trechos sem fala, ajusta o volume e cria a legenda de cada cena. " * 25
@@ -164,7 +167,9 @@ def carregados(base: str, chave: str) -> list[str]:
 
 
 def no_roteador() -> list[str]:
-    """O que o servidor de modelos tem na placa agora; lista vazia tambem com ele desligado."""
+    """O que o servidor de modelos tem na placa agora; lista vazia tambem com ele desligado, ou noutra maquina."""
+    if OUTRA_MAQUINA:
+        return []
     try:
         return carregados(sabio.LLM, sabio.chave_api())
     except OSError:
@@ -176,7 +181,10 @@ def placa_reservada(motivo: str, segundos: int = 600, vram_mb: int | None = None
     """Pede a placa a Central enquanto a medida roda, como qualquer programa deve fazer (contrato do cofre):
     prioridade 5 tira da memoria os modelos parados e espera, sem cortar, um modelo que esteja respondendo.
     Sem vram_mb, pede a placa quase toda (medida de modelo de conversa); com ele, so aquele tanto.
-    Com a Central fechada, so esvazia o servidor de modelos."""
+    Com a Central fechada, so esvazia o servidor de modelos. Noutra maquina, nao fala com ninguem."""
+    if OUTRA_MAQUINA:
+        yield
+        return
     token = ""
     try:
         gpu, _, status = http(f"{CENTRAL}/api/gpu", timeout=15)
@@ -214,6 +222,8 @@ def placa_reservada(motivo: str, segundos: int = 600, vram_mb: int | None = None
 def esvaziar_roteador() -> None:
     """So para quando a Central esta fechada e nao ha a quem pedir a placa: tira da memoria o que o servidor de
     modelos tiver carregado, mas nunca um modelo que esteja respondendo a alguem (isso derrubaria o pedido dele)."""
+    if OUTRA_MAQUINA:
+        return
     chave = sabio.chave_api()
     try:
         nomes = carregados(sabio.LLM, chave)
@@ -1082,11 +1092,17 @@ def main() -> int:
     ap.add_argument("--sem-guardar", action="store_true")
     a = ap.parse_args()
     if a.maquina:
-        global MEDIDAS
+        global MEDIDAS, OUTRA_MAQUINA
         try:
             MEDIDAS = arquivo_das_medidas(a.maquina)
         except ValueError as erro:
             print(str(erro), file=sys.stderr)
+            return 2
+        OUTRA_MAQUINA = True
+        em_servidor_proprio = a.exe or a.proprio or a.limite or a.transcricao or (a.processador and not a.raciocinio)
+        if not (a.carimbar or a.tarefas or em_servidor_proprio) or a.raciocinio:
+            print("Com --maquina a medida não usa o servidor de modelos do cofre: peça --processador, --proprio com --exe, "
+                  "--limite ou --transcricao.", file=sys.stderr)
             return 2
     if a.carimbar:
         print(f"{carimbar_motor()} medida(s) ganharam o motor.")

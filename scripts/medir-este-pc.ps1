@@ -75,6 +75,9 @@ $motorCpu = Motor-DeTeste 'cpu'
 if (-not $motorCpu) { throw 'Motor de so processador nao encontrado (motores\llama.cpp-outras-maquinas).' }
 $rotuloCpu = "cpu-$(Versao-DoMotor $motorCpu)"
 $env:PYTHONIOENCODING = 'utf-8'
+# Neste computador as portas do cofre nao sao do cofre: a medida nao fala com a Central nem com o servidor de modelos,
+# e nenhum endereco ou chave vindo do ambiente daqui e usado (o medir.py tambem recusa, com --maquina).
+foreach ($v in 'SABIO_LLM', 'SABIO_CHAVE', 'SABIO_KIWIX', 'COFRE_CENTRAL') { Remove-Item -Path "Env:$v" -ErrorAction SilentlyContinue }
 
 # Memoria minima para cada modelo rodar so no processador com folga (medido no laboratorio: pico de RAM do motor).
 $minimoRam = @{ 'gemma-4-e2b' = 6; 'gemma-4-e4b' = 12; 'embeddinggemma-2' = 4 }
