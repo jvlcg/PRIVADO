@@ -151,6 +151,7 @@ def _provas(curtas: dict | None, imagem: dict | None, de_busca: bool) -> dict:
                 if _fracao(curtas.get(nome)):
                     r[nome] = _fracao(curtas[nome])
         falhas += [str(f) for f in curtas.get("falhas") or []]
+        r |= {nome: str(curtas[campo]) for nome, campo in (("data", "quando"), ("motor", "motor")) if curtas.get(campo)}
     if imagem and _fracao(imagem):
         r["busca_de_imagem" if de_busca else "imagem"] = _fracao(imagem)
         falhas += [f"imagem:{f}" for f in imagem.get("falhas") or []]
@@ -242,9 +243,22 @@ def _raciocinio(r: dict | None) -> str | None:
     return "sempre ligado" if r["padrao"] == "ligado" and r.get("desliga") is False else "liga e desliga"
 
 
-def montar(cat: dict | None = None, est: dict | None = None, med: dict | None = None, papeis_: list[dict] | None = None) -> dict:
-    """A lista unica. Sem argumentos, le o catalogo, o estado, as medidas e os papeis deste cofre."""
+def medidas_de_outras_maquinas() -> dict[str, dict]:
+    """As medidas feitas noutras maquinas (scripts\\medir-este-pc.ps1): catalogo\\medidas-APELIDO.json -> {apelido: medidas}."""
+    achadas = {}
+    for arquivo in sorted(MEDIDAS.parent.glob("medidas-*.json")):
+        d = _json(arquivo)
+        if isinstance(d.get("maquina"), dict):
+            achadas[arquivo.stem[len("medidas-"):]] = d
+    return achadas
+
+
+def montar(cat: dict | None = None, est: dict | None = None, med: dict | None = None, papeis_: list[dict] | None = None,
+           outras: dict[str, dict] | None = None) -> dict:
+    """A lista unica. Sem argumentos, le o catalogo, o estado, as medidas (as daqui e as de outras maquinas) e os
+    papeis deste cofre."""
     import contrato
+    outras = (medidas_de_outras_maquinas() if med is None else {}) if outras is None else outras
     cat = _json(papeis.CATALOGO) if cat is None else cat
     est = _json(papeis.ESTADO) if est is None else est
     med = _json(MEDIDAS) if med is None else med
@@ -265,6 +279,9 @@ def montar(cat: dict | None = None, est: dict | None = None, med: dict | None = 
         usos = papeis_de_uso(m, tem_imagem)
         de_busca = m.get("tipo") == "embeddings"
         medidas = medidas_do_modelo(md, motor, de_busca)
+        for apelido, de_la in outras.items():
+            la = medidas_do_modelo((de_la.get("modelos") or {}).get(ident) or {}, str(de_la.get("motor") or ""), de_busca)
+            medidas += [e | {"maquina": apelido} for e in la]
         prova = (md.get("qualidade") or {}).get("ferramentas") or {}
         de_conversa = "conversa" in usos or "agente" in usos
         principais = [e for e in medidas if e["variante"] is None]
@@ -291,17 +308,18 @@ def montar(cat: dict | None = None, est: dict | None = None, med: dict | None = 
             "origem": {"projeto": "Cofre (laboratório)", "contrato": contrato.VERSAO}, "aviso": AVISO,
             "regras": {"cortes": regras.get("cortes") or {}, "empate": regras.get("empate") or {}},
             "papeis": dict(PAPEIS_DE_USO),
-            "maquinas": {MAQUINA: med["maquina"]} if isinstance(med.get("maquina"), dict) else {},
+            "maquinas": ({MAQUINA: med["maquina"]} if isinstance(med.get("maquina"), dict) else {})
+            | {apelido: de_la["maquina"] for apelido, de_la in outras.items() if isinstance(de_la.get("maquina"), dict)},
             "modelos": modelos}
 
 
 # ---------- Os cortes da regra, aplicados (a referencia: o Estudio e o produto tem de chegar ao mesmo resultado) ----------
 
-# corte -> (de onde vem o valor: uma prova ou um campo da medida, e como dizer o motivo)
-_DE_PROVA = {"ferramentas_min": "ferramentas", "instrucao_min": "instrucao", "acerto_min": "busca"}
-_DE_CAMPO = {"geracao_min_tok_s": ("geracao_tok_s", "gera {v} tokens por segundo, mínimo {m}"),
-             "trechos_min_por_s": ("trechos_s", "{v} trechos por segundo, mínimo {m}"),
-             "vezes_o_tempo_real_min": ("vezes_o_tempo_real", "transcreve a {v} vezes o tempo real, mínimo {m}")}
+# Um corte se chama <nome>_min. O nome e o de uma prova (a fracao de acertos) ou o de um campo da medida principal.
+_PROVAS_DE_CORTE = {"ferramentas": "ferramentas", "instrucao": "instrucao", "nao_inventar": "nao_inventar", "imagem": "imagem",
+                    "busca": "busca", "busca_de_imagem": "busca_de_imagem", "tarefas": "tarefas_do_estudio"}
+_FRASES = {"geracao_tok_s": "gera {v} tokens por segundo, mínimo {m}", "trechos_s": "{v} trechos por segundo, mínimo {m}",
+           "vezes_o_tempo_real": "transcreve a {v} vezes o tempo real, mínimo {m}"}
 
 
 def _br(n) -> str:
@@ -309,44 +327,51 @@ def _br(n) -> str:
 
 
 def aplicar_cortes(d: dict, papel: str, jeito: str, maquina: str = MAQUINA) -> list[dict]:
-    """Para cada modelo que tem o papel: passa nos cortes neste jeito de rodar? "passa" nulo = falta medida, e sem
-    medida o aplicativo nao indica. A prova curta de outro jeito vale (o modelo e o mesmo), e "prova_de" diz de onde
-    veio. Licenca e fonte oficial saem ao lado: o corte e so o numero."""
+    """Para cada modelo que tem o papel: passa nos cortes neste jeito de rodar, nesta maquina? "passa" nulo = falta
+    medida, e sem medida o aplicativo nao indica. A velocidade vem da medida principal daqui. A prova (as curtas e as
+    tarefas do Estudio) vem daqui tambem; se aqui nao houver, vale a de outro jeito ou de outra maquina, porque o
+    arquivo do modelo e o mesmo: "prova_de" e "prova_da_maquina" dizem de onde veio. Licenca e fonte oficial saem ao
+    lado: o corte e so o numero."""
     cortes = ((d.get("regras") or {}).get("cortes") or {}).get(papel) or {}
     saida = []
     for m in d.get("modelos") or []:
         if papel not in m.get("papeis") or []:
             continue
-        principais = [e for e in m.get("medidas") or [] if e.get("variante") is None and e.get("maquina") == maquina]
+        de_todas = [e for e in m.get("medidas") or [] if e.get("variante") is None]
+        principais = [e for e in de_todas if e.get("maquina") == maquina]
         aqui = next((e for e in principais if e["jeito"] == jeito), None)
-        com_prova = next((e for e in [aqui, *principais] if e and any(k in (e.get("provas") or {}) for k in _DE_PROVA.values())), None)
+        candidatas = [e for e in [aqui, *principais, *sorted(de_todas, key=lambda e: e["jeito"] != jeito)] if e]
         valores: dict = {}
         motivos: list[str] = []
         falta = False
+        origem = None  # a medida de onde veio a primeira prova usada
         if aqui is None:
             motivos.append(f"sem medida em {jeito}")
             falta = True
         else:
             for corte, minimo in cortes.items():
-                if corte in _DE_PROVA:
-                    p = ((com_prova or {}).get("provas") or {}).get(_DE_PROVA[corte])
-                    if not p:
-                        motivos.append(f"sem medida de {_DE_PROVA[corte]}")
+                nome = corte[:-4] if corte.endswith("_min") else ""
+                if nome in _PROVAS_DE_CORTE:
+                    prova = _PROVAS_DE_CORTE[nome]
+                    fonte = next((e for e in candidatas if (e.get("provas") or {}).get(prova)), None)
+                    if fonte is None:
+                        motivos.append(f"sem medida de {nome}")
                         falta = True
                         continue
+                    origem = origem or fonte
+                    p = fonte["provas"][prova]
                     valores[corte] = round(p["acertos"] / p["total"], 3)
                     if valores[corte] < minimo:
-                        motivos.append(f"{_DE_PROVA[corte]}: {p['acertos']} de {p['total']} ({_br(round(valores[corte] * 100))}%), "
+                        motivos.append(f"{nome}: {p['acertos']} de {p['total']} ({_br(round(valores[corte] * 100))}%), "
                                        f"mínimo {_br(round(minimo * 100))}%")
-                elif corte in _DE_CAMPO:
-                    campo, frase = _DE_CAMPO[corte]
-                    if aqui.get(campo) is None:
-                        motivos.append(f"sem medida de {campo}")
+                elif nome:
+                    if aqui.get(nome) is None:
+                        motivos.append(f"sem medida de {nome}")
                         falta = True
                         continue
-                    valores[corte] = aqui[campo]
-                    if aqui[campo] < minimo:
-                        motivos.append(frase.format(v=_br(aqui[campo]), m=_br(minimo)))
+                    valores[corte] = aqui[nome]
+                    if aqui[nome] < minimo:
+                        motivos.append(_FRASES.get(nome, nome + ": {v}, mínimo {m}").format(v=_br(aqui[nome]), m=_br(minimo)))
                 else:
                     motivos.append(f"corte desconhecido: {corte}")
                     falta = True
@@ -355,7 +380,7 @@ def aplicar_cortes(d: dict, papel: str, jeito: str, maquina: str = MAQUINA) -> l
         licenca_ok = (m.get("licenca") or {}).get("pode_vender") is True
         oficial = bool(m.get("arquivos")) and all(a.get("oficial") for a in m["arquivos"])
         saida.append({"id": m["id"], "passa": passa, "motivos": motivos, "valores": valores,
-                      "prova_de": com_prova["jeito"] if com_prova and aqui is not None else None,
+                      "prova_de": origem["jeito"] if origem else None, "prova_da_maquina": origem["maquina"] if origem else None,
                       "licenca_ok": licenca_ok, "fonte_oficial": oficial, "pode_ir_no_produto": passa is True and licenca_ok and oficial})
     return saida
 

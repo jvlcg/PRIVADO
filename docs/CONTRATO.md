@@ -184,7 +184,7 @@ Resposta:
 
 Erros: `MODO_JOGO`, `SERVICO_DESLIGADO`, `NAO_SERVIDO`, `OCUPADO`, `NAO_ENCONTRADO`.
 
-Texto fixo de cerca de 600 tokens e 128 gerados. Leva de 3 a 30 s. Em papel de embeddings devolve dimensao, trechos_s e wh_do_lote (32 trechos).
+Texto fixo de cerca de 600 tokens e 128 gerados. Leva de 3 a 30 s. Em papel de embeddings devolve dimensao, trechos_s (o segundo lote de 32 trechos, com o motor aquecido), trechos_s_frio (o primeiro) e wh_do_lote.
 
 ### GET /api/gpu
 
@@ -295,6 +295,8 @@ Confira contrato a cada uso. Se for mais novo que o último que você testou, le
 | 2026-12-23 | 2026.12.5 | não | Contrato de bolso: GET /api/contrato?perfil=bolso devolve o contrato reduzido ao que o produto leva. O documento ganhou os campos perfil e autenticacao. |
 | 2026-12-23 | 2026.12.5 | não | A Central confere a chave quando ela vem: sem o cabeçalho Authorization o pedido passa como antes; com uma chave errada, recebe 401 SEM_CHAVE. Mande a chave também à Central: o produto vai pedir. |
 | 2026-12-23 | 2026.12.5 | não | Duas regras novas para quem usa: ignore os campos que não conhece, e trate um 409 de código desconhecido como recusa. |
+| 2026-12-23 | 2026.12.5 | não | Corrigido: GET /api/estado levava 2 segundos sempre que um serviço estava desligado. Agora responde em menos de meio segundo. |
+| 2026-12-23 | 2026.12.5 | não | /api/medir em papel de embeddings: trechos_s passa a ser o do segundo lote, com o motor já aquecido. O do primeiro lote vem em trechos_s_frio. |
 | 2026-12-23 | 2026.12.5 | não | Corrigido: um POST recusado (403 ou 401) às vezes chegava como conexão cortada, porque a Central respondia antes de ler o corpo. Agora o erro sempre chega. Corpo acima de 1 MB recebe 400 CAMPO_INVALIDO. |
 | 2026-12-23 | 2026.12.4 | não | Documentado o limite de raciocínio por pedido na porta 8080: reasoning_budget_tokens. Evita o raciocínio que gasta o max_tokens e volta sem resposta. |
 | 2026-12-23 | 2026.12.3 | não | Reserva com prioridade 3 a 7: também conta como em uso o modelo que atendeu um pedido nos últimos 2 segundos (agente no meio de uma tarefa). A resposta é 409 OCUPADO. |

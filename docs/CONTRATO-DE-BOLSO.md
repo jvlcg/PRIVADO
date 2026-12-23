@@ -166,7 +166,7 @@ Resposta:
 
 Erros: `SERVICO_DESLIGADO`, `NAO_SERVIDO`, `OCUPADO`, `NAO_ENCONTRADO`.
 
-Texto fixo de cerca de 600 tokens e 128 gerados. Leva de 3 a 30 s. Em papel de embeddings devolve dimensao, trechos_s e wh_do_lote (32 trechos).
+Texto fixo de cerca de 600 tokens e 128 gerados. Leva de 3 a 30 s. Em papel de embeddings devolve dimensao, trechos_s (o segundo lote de 32 trechos, com o motor aquecido), trechos_s_frio (o primeiro) e wh_do_lote.
 
 ### GET /api/gpu
 

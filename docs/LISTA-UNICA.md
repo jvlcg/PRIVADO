@@ -16,7 +16,7 @@ Um arquivo só para o Cofre e o Estúdio. Ele diz, de cada modelo baixado: a lic
 | `origem` | quem gerou: o projeto e a versão do contrato |
 | `regras` | os cortes da regra de recomendação e o desempate (mais abaixo) |
 | `papeis` | a lista única de papéis, com o que cada nome quer dizer |
-| `maquinas` | as máquinas em que houve medida, cada uma com um nome. Cada medida aponta para uma |
+| `maquinas` | as máquinas em que houve medida, cada uma com um nome: `laboratorio` e as outras, medidas com `scripts\medir-este-pc.ps1`. Cada medida aponta para uma |
 | `modelos` | os modelos |
 
 ## Cada modelo
@@ -61,7 +61,11 @@ Uma medida por jeito de rodar e por variante.
 | `vezes_o_tempo_real` | transcrição: segundos de áudio por segundo de trabalho |
 | `provas` | os acertos de cada prova, como `{"acertos": 5, "total": 5}` |
 
-As provas: `instrucao`, `nao_inventar` e `ferramentas` (cinco itens cada, em português, conferidos por código), `imagem` (três figuras), `busca` (12 perguntas), `busca_de_imagem` (oito figuras), `transcricao` (erro de palavras) e `tarefas_do_estudio` (as tarefas reais de edição, medidas pelo Estúdio). `falhas` lista os itens errados.
+As provas: `instrucao`, `nao_inventar` e `ferramentas` (cinco itens cada, em português, conferidos por código), `imagem` (três figuras), `busca` (12 perguntas), `busca_de_imagem` (oito figuras), `transcricao` (erro de palavras) e `tarefas_do_estudio` (as tarefas reais de edição, medidas pelo Estúdio). `falhas` lista os itens errados, e `data` e `motor` dizem quando e com que motor as provas curtas foram feitas.
+
+Em `tarefas_do_estudio`: `acertos` é a mediana das rodadas e `total`, o número de tarefas. Vêm junto `rodadas` (os acertos de cada uma), `acertos_somados`, `segundos` (a mediana por rodada), `raciocinio`, `limite_de_raciocinio`, `por_tarefa` (em quantas rodadas cada tarefa saiu certa), `como` (inteiro na placa ou dividido com a RAM), `revisao`, `motor`, `contrato`, `quando` e `fonte`. Outras medidas do mesmo modelo no mesmo jeito ficam em `outras`.
+
+A prova de transcrição usa um áudio feito por voz sintética: serve para comparar modelos e faixas, não como nota de fala real.
 
 ## Os graus de prova
 
@@ -75,25 +79,31 @@ O aplicativo vendido só indica o que tem prova no jeito de rodar daquela máqui
 
 `regras.cortes` diz, por papel, o mínimo para um modelo ser indicado. Os números moram em `catalogo\modelos.json`, seção `regras`, e não no código.
 
-| Corte | De onde vem o valor |
-| --- | --- |
-| `ferramentas_min`, `instrucao_min` | a fração de acertos da prova (0,6 é 60%) |
-| `geracao_min_tok_s` | `geracao_tok_s` da medida principal daquele jeito |
-| `acerto_min` | a fração de acertos da prova de busca |
-| `trechos_min_por_s` | `trechos_s` |
-| `vezes_o_tempo_real_min` | `vezes_o_tempo_real` |
+Cada corte se chama `<nome>_min`. O nome é o de uma prova, e então vale a fração de acertos (0,6 é 60%), ou o de um campo da medida principal.
+
+| Corte | De onde vem o valor | Hoje |
+| --- | --- | --- |
+| `ferramentas_min` | prova `ferramentas` | 0,6 no agente |
+| `instrucao_min` | prova `instrucao` | 0,6 no agente e na conversa |
+| `tarefas_min` | prova `tarefas_do_estudio` | 0,6 no agente |
+| `geracao_tok_s_min` | campo `geracao_tok_s` | 10 no agente e na conversa |
+| `busca_min` | prova `busca` | 0,6 na busca |
+| `trechos_s_min` | campo `trechos_s` | 5 na busca |
+| `vezes_o_tempo_real_min` | campo `vezes_o_tempo_real` | 1 na transcrição |
+
+Os quatro primeiros foram combinados com o Estúdio em 23/12/2026 e são os mesmos do catálogo dele. Os de busca e de transcrição são proposta do Cofre.
 
 Como aplicar, para um papel e um jeito de rodar:
 
 1. Entram os modelos que têm o papel.
-2. Pega-se a medida principal daquele jeito (`variante` nula). Sem ela, o modelo não passa: falta medida.
-3. A velocidade vem dessa medida. A prova curta vem dela também; se ela não tiver prova, vale a de outro jeito, porque o modelo é o mesmo.
+2. Pega-se a medida principal daquele jeito naquela máquina (`variante` nula). Sem ela, o modelo não passa: falta medida.
+3. A velocidade vem dessa medida. A prova vem dela também; se ela não tiver a prova, vale a de outro jeito ou a de outra máquina, porque o arquivo do modelo é o mesmo.
 4. Um valor abaixo do mínimo reprova. Uma medida que falta não reprova nem aprova: o modelo fica sem indicação.
 5. Licença e fonte oficial são conferidas à parte: `licenca.pode_vender` verdadeiro e todos os arquivos com `oficial` verdadeiro.
 
 `lista.py --cortes` mostra o resultado de hoje. A função é `aplicar_cortes`, em `lista.py`: é a referência para o Estúdio e para o produto chegarem ao mesmo resultado.
 
-`regras.empate` diz como desempatar: com diferença de até `margem_de_acertos` acertos, ganha o que pede menos memória e, depois, o mais rápido.
+`regras.empate` diz como desempatar: ganha o que pede menos memória e, depois, o mais rápido. A margem (`margem_de_acertos`) ainda está por combinar: o Estúdio propõe comparar a soma dos acertos das rodadas, e não a mediana. Por isso `acertos_somados` vem na lista.
 
 ## O que mudou em relação à proposta do plano
 

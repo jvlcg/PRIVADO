@@ -52,6 +52,36 @@ class PedidoLocal(unittest.TestCase):
         self.assertFalse(sabio.pedido_local_ok("", None))
 
 
+class ServicoLigado(unittest.TestCase):
+    def test_porta_fechada_e_percebida_rapido(self):
+        # No Windows, ligar numa porta fechada desta maquina leva 2 segundos para falhar. A Central pergunta por quatro
+        # servicos a cada GET /api/estado: com um deles desligado, a rota inteira levava 2 s.
+        import socket
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        porta = s.getsockname()[1]
+        s.close()                                                                  # porta livre: ninguem escuta nela
+        inicio = time.time()
+        self.assertFalse(sabio.servidor_ok(f"http://127.0.0.1:{porta}/health"))
+        self.assertLess(time.time() - inicio, 1.0)
+
+    def test_servico_que_responde_esta_ligado(self):
+        class Vivo(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+        servidor = ThreadingHTTPServer(("127.0.0.1", 0), Vivo)
+        threading.Thread(target=servidor.serve_forever, daemon=True).start()
+        self.addCleanup(servidor.server_close)
+        self.addCleanup(servidor.shutdown)
+        self.assertTrue(sabio.servidor_ok(f"http://127.0.0.1:{servidor.server_address[1]}/health"))
+
+
 class BuscaNasBibliotecas(unittest.TestCase):
     LIVROS = [("wikipedia_pt", "pt"), ("wiktionary_pt", "pt"), ("wikipedia_en", "en"), ("mdwiki_en", "en"),
               ("stackoverflow.com_en", "en"), ("maps_en_brazil", "en")]
@@ -1505,6 +1535,28 @@ class SuiteDeConformidade(_CentralDeTeste, unittest.TestCase):
         texto = json.dumps(itens, ensure_ascii=False)
         self.assertNotIn(self.CHAVE, texto)
         self.assertIn("***", texto)
+        # A chave no ponto em que o texto e cortado: tirar a chave vem antes de cortar, ou sobraria um pedaco dela.
+        with mock.patch.object(c.Suite, "pedir", side_effect=RuntimeError("x" * 275 + self.CHAVE)):
+            cortado = json.dumps(c.Suite(self.base, chave=self.CHAVE).rodar(), ensure_ascii=False)
+        self.assertNotIn(self.CHAVE[:8], cortado)
+
+        class Eco(BaseHTTPRequestHandler):                                         # devolve a chave no corpo, no ponto do corte
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                corpo = ("y" * 290 + (self.headers.get("Authorization") or "")).encode()
+                self.send_response(500)
+                self.send_header("Content-Length", str(len(corpo)))
+                self.end_headers()
+                self.wfile.write(corpo)
+        eco = ThreadingHTTPServer(("127.0.0.1", 0), Eco)
+        threading.Thread(target=eco.serve_forever, daemon=True).start()
+        self.addCleanup(eco.server_close)
+        self.addCleanup(eco.shutdown)
+        resposta = c.Suite(f"http://127.0.0.1:{eco.server_address[1]}", chave=self.CHAVE).pedir("GET", "/qualquer")
+        self.assertEqual(resposta.status, 500)
+        self.assertNotIn(self.CHAVE[:8], resposta.texto)
         # Chave com quebra de linha ou outro caractere de controle faria o proprio Python citar a chave no erro do
         # cabecalho: a suite recusa antes de qualquer pedido, sem repetir o valor.
         for ruim in ("chave-com\nquebra-0123456789", "chave com espaco 0123456789", "chave-\x00-0123456789"):
@@ -1691,9 +1743,9 @@ class ListaUnica(unittest.TestCase):
     """A lista unica de modelos (GET /api/lista): um formato so para o Cofre e o Estudio, com os cortes da regra."""
 
     CAT = {
-        "regras": {"cortes": {"agente": {"ferramentas_min": 0.6, "instrucao_min": 0.6, "geracao_min_tok_s": 10},
-                              "conversa": {"instrucao_min": 0.6, "geracao_min_tok_s": 10},
-                              "busca": {"acerto_min": 0.6, "trechos_min_por_s": 5},
+        "regras": {"cortes": {"agente": {"ferramentas_min": 0.6, "instrucao_min": 0.6, "tarefas_min": 0.6, "geracao_tok_s_min": 10},
+                              "conversa": {"instrucao_min": 0.6, "geracao_tok_s_min": 10},
+                              "busca": {"busca_min": 0.6, "trechos_s_min": 5},
                               "transcricao": {"vezes_o_tempo_real_min": 1}},
                    "empate": {"margem_de_acertos": 1, "desempate": ["memoria", "velocidade"]}},
         "modelos": [
@@ -1750,7 +1802,7 @@ class ListaUnica(unittest.TestCase):
                    "processador_fios": {"4": {"geracao_tok_s": 9.1, "leitura_tok_s": 80.0, "vram_mb": 0, "contexto": 8192, "fios": 4,
                                               "quando": "2026-12-23"}},
                    "raciocinio": {"padrao": "ligado", "desliga": True, "limite": True, "quando": "2026-12-23"},
-                   "tarefas_do_estudio": {"cuda": {"acertos": 9, "total": 10, "raciocinio": "ligado", "rodadas": 3, "segundos": 72,
+                   "tarefas_do_estudio": {"cuda": {"acertos": 9, "total": 10, "raciocinio": "ligado", "rodadas": [9, 9, 8], "segundos": 72,
                                                    "fonte": "Estúdio", "quando": "2026-12-23"}}},
                "de-terceiro": {"placa": {"carga_s": 9.0, "leitura_tok_s": 2161.0, "geracao_tok_s": 127.0, "vram_mb": 8500, "contexto": 32768,
                                          "wh_por_pergunta": 0.05, "quando": "2026-12-23"},
@@ -1825,6 +1877,7 @@ class ListaUnica(unittest.TestCase):
         self.assertEqual(cuda["provas"]["instrucao"], {"acertos": 5, "total": 5})
         self.assertEqual(cuda["provas"]["imagem"], {"acertos": 3, "total": 3})
         self.assertEqual(cuda["raciocinio"], "desligado")                          # as provas rodam com o raciocinio desligado
+        self.assertEqual(cuda["provas"]["data"], "2026-12-23")                     # a prova guarda o dia em que foi feita
         vulkan = self.medida("pequeno", "vulkan")
         self.assertEqual((vulkan["motor"], vulkan["provas"]["instrucao"]), ("llama.cpp b11901", {"acertos": 4, "total": 5}))
         self.assertEqual(vulkan["provas"]["falhas"], ["instrucao:frase-curta"])
@@ -1879,6 +1932,15 @@ class ListaUnica(unittest.TestCase):
         self.assertIn("ferramentas", agente["de-terceiro"]["motivos"][0])
         conversa = {r["id"]: r for r in cortes(self.d, "conversa", "cuda")}
         self.assertTrue(conversa["de-terceiro"]["passa"])                          # errar ferramentas nao tira da conversa
+        self.assertEqual(agente["pequeno"]["valores"]["tarefas_min"], 0.9)         # 9 de 10 nas tarefas do Estudio
+        so = {r["id"]: r for r in cortes(self.d, "agente", "cuda")}["so-conversa"]
+        self.assertIsNone(so["passa"])                                             # sem medida, sem indicacao
+        sem_tarefas = copy_sem_tarefas = json.loads(json.dumps(self.d))
+        for e in next(m for m in sem_tarefas["modelos"] if m["id"] == "pequeno")["medidas"]:
+            (e.get("provas") or {}).pop("tarefas_do_estudio", None)
+        falta = {r["id"]: r for r in cortes(copy_sem_tarefas, "agente", "cuda")}["pequeno"]
+        self.assertIsNone(falta["passa"])                                          # passou em tudo que tem, mas falta a nota das tarefas
+        self.assertIn("tarefas", falta["motivos"][0])
         self.assertNotIn("buscador", conversa)                                     # so quem tem o papel
         lento = {r["id"]: r for r in cortes(self.d, "conversa", "processador")}
         self.assertFalse(lento["de-terceiro"]["passa"])                            # 7,7 tokens por segundo no processador
@@ -1904,6 +1966,32 @@ class ListaUnica(unittest.TestCase):
         self.assertEqual((r["pequeno"]["licenca_ok"], r["pequeno"]["fonte_oficial"], r["pequeno"]["pode_ir_no_produto"]), (True, True, True))
         self.assertEqual((r["de-terceiro"]["licenca_ok"], r["de-terceiro"]["fonte_oficial"], r["de-terceiro"]["pode_ir_no_produto"]),
                          (False, False, False))
+
+    def test_medidas_de_outra_maquina_entram_com_o_nome_dela(self):
+        outra = {"motor": "llama.cpp b11901", "maquina": {"processador": "Processador fraco", "placa": "Vídeo integrado", "ram_gb": 8},
+                 "modelos": {"pequeno": {"motores": {
+                     "cpu-b11901": {"geracao_tok_s": 4.0, "leitura_tok_s": 30.0, "vram_mb": 0, "contexto": 8192, "ram_pico_mb": 2900,
+                                    "modo": "processador", "quando": "2026-12-24"},
+                     "vulkan-b11901": {"geracao_tok_s": 12.0, "leitura_tok_s": 90.0, "vram_mb": 0, "contexto": 32768, "modo": "placa",
+                                       "dispositivo": "Vulkan0", "quando": "2026-12-24"}}}}}
+        d = self.lista.montar(self.CAT, self.EST, self.MED, self.PAPEIS, {"notebook-fraco": outra})
+        self.assertEqual(self.lista.validar(d), [])
+        self.assertEqual(set(d["maquinas"]), {"laboratorio", "notebook-fraco"})
+        self.assertEqual(d["maquinas"]["notebook-fraco"]["ram_gb"], 8)
+        pequeno = next(m for m in d["modelos"] if m["id"] == "pequeno")
+        la = [e for e in pequeno["medidas"] if e["maquina"] == "notebook-fraco"]
+        self.assertEqual(sorted((e["jeito"], e["variante"], e["geracao_tok_s"]) for e in la),
+                         [("processador", None, 4.0), ("vulkan", None, 12.0)])
+        self.assertEqual(len([e for e in pequeno["medidas"] if e["maquina"] == "laboratorio"]), len(self.por_id["pequeno"]["medidas"]))
+        cortes = self.lista.aplicar_cortes
+        lento = next(r for r in cortes(d, "conversa", "processador", "notebook-fraco") if r["id"] == "pequeno")
+        self.assertFalse(lento["passa"])                                           # 4 tokens por segundo naquela maquina
+        self.assertIn("4", lento["motivos"][0])
+        na_placa = next(r for r in cortes(d, "conversa", "vulkan", "notebook-fraco") if r["id"] == "pequeno")
+        self.assertTrue(na_placa["passa"])                                         # a prova curta vem do laboratorio: o modelo e o mesmo
+        self.assertEqual((na_placa["prova_de"], na_placa["prova_da_maquina"]), ("vulkan", "laboratorio"))
+        aqui = next(r for r in cortes(d, "conversa", "processador") if r["id"] == "pequeno")
+        self.assertTrue(aqui["passa"])                                             # no laboratorio nada mudou
 
     def test_validador_acusa_o_que_esta_errado(self):
         import copy
@@ -1932,6 +2020,176 @@ class ListaUnica(unittest.TestCase):
             self.assertIn(str(p.get("modelo")), ids)                              # todo modelo de papel do contrato esta na lista
         self.assertEqual(len(ids), len(d["modelos"]))
         self.assertEqual(set(d["regras"]["cortes"]), {"agente", "conversa", "busca", "transcricao"})   # os cortes moram no catalogo
+
+
+class MedidasDaEtapaUm(unittest.TestCase):
+    """As medidas que a etapa 1 do plano pede: motor carimbado, lote aquecido, menos fios, transcricao, raciocinio e
+    as tarefas do Estudio."""
+
+    def setUp(self):
+        import medir
+        self.medir = medir
+        self.pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(self.pasta.cleanup)
+        self.arquivo = Path(self.pasta.name) / "medidas.json"
+        trocas = [mock.patch.object(medir, "MEDIDAS", self.arquivo),
+                  mock.patch.object(medir, "_llama_server", return_value=Path("X:/motores/llama.cpp/b12138/llama-server.exe")),
+                  mock.patch.object(medir, "maquina", return_value={"processador": "de prova", "placa": "de prova", "ram_gb": 8})]
+        for t in trocas:
+            t.start()
+            self.addCleanup(t.stop)
+
+    def guardado(self, modelo):
+        return json.loads(self.arquivo.read_text(encoding="utf-8"))["modelos"][modelo]
+
+    def test_cada_medida_guarda_o_motor_em_que_foi_feita(self):
+        m = self.medir
+        m.guardar("x", "placa", {"geracao_tok_s": 100.0})
+        m.guardar("x", "motores", {"geracao_tok_s": 90.0}, "vulkan-b11901")
+        m.guardar("x", "transcricao", {"vezes_o_tempo_real": 9.0, "motor": "whisper.cpp b5130"}, "cuda")
+        g = self.guardado("x")
+        self.assertEqual(g["placa"]["motor"], "llama.cpp b12138")
+        self.assertEqual(g["motores"]["vulkan-b11901"]["motor"], "llama.cpp b11901")     # o do rotulo, nao o instalado
+        self.assertEqual(g["transcricao"]["cuda"]["motor"], "whisper.cpp b5130")          # quem mediu ja disse
+        self.assertRegex(g["placa"]["quando"], r"^\d{4}-\d{2}-\d{2}$")
+
+    def test_medidas_antigas_ganham_o_motor_sem_mudar_mais_nada(self):
+        antigo = {"motor": "llama.cpp b12138", "modelos": {"x": {
+            "placa": {"geracao_tok_s": 1.0, "quando": "2026-12-23"}, "qualidade": {"acertos": 15, "total": 15, "quando": "2026-12-23"},
+            "proprio": {"padrao": {"geracao_tok_s": 2.0, "quando": "2026-12-23"}},
+            "motores": {"cpu-b11901": {"geracao_tok_s": 3.0, "quando": "2026-12-23"}},
+            "limite_vram": {"4096": {"geracao_tok_s": 4.0, "quando": "2026-12-23"}}}}}
+        self.arquivo.write_text(json.dumps(antigo), encoding="utf-8")
+        self.assertEqual(self.medir.carimbar_motor(), 5)
+        g = self.guardado("x")
+        self.assertEqual((g["placa"]["motor"], g["proprio"]["padrao"]["motor"], g["limite_vram"]["4096"]["motor"]),
+                         ("llama.cpp b12138",) * 3)
+        self.assertEqual(g["motores"]["cpu-b11901"]["motor"], "llama.cpp b11901")
+        self.assertEqual(g["qualidade"]["motor"], "llama.cpp b12138")              # a prova tambem guarda o motor em que foi feita
+        self.assertEqual(self.medir.carimbar_motor(), 0)                           # rodar de novo nao muda nada
+
+    def test_vetores_valem_pelo_segundo_lote_com_o_motor_aquecido(self):
+        m = self.medir
+        tempos = iter([0.1, 2.0, 0.5])
+
+        def http_falso(url, corpo=None, chave="", timeout=300):
+            if url.endswith("/models"):
+                return {"data": []}, 0.0, 200
+            n = len(corpo["input"])
+            return {"data": [{"index": i, "embedding": [0.0] * 8} for i in range(n)], "usage": {"prompt_tokens": 100}}, next(tempos), 200
+        with mock.patch.object(m, "http", side_effect=http_falso), mock.patch.object(m, "placa", return_value=(1000, 50.0)):
+            r = m.vetores("http://x", "busca", "k")
+        self.assertEqual((r["trechos_s"], r["trechos_s_frio"], r["dimensao"]), (64, 16, 8))   # 32 em 0,5 s; o primeiro lote levou 2 s
+
+    def test_medir_so_no_processador_nao_toca_no_servidor_de_modelos(self):
+        # Defeito de 23/12/2026: "--processador" media tambem pela placa, pelo servidor de modelos e sem reserva, e tirou
+        # da memoria um modelo que o Estudio tinha carregado. Cada opcao mede so o que diz.
+        import argparse
+        m = self.medir
+        base = dict(modelo="x", exe="", proprio=False, sem_placa=False, processador=False, fios=0, limite="", qualidade=False,
+                    sem_mtp=False, mtp_de="", dispositivo="", rotulo="")
+        proibido = AssertionError("mediu pelo servidor de modelos sem ninguém pedir")
+
+        def secoes(**opcoes):
+            guardadas = []
+            with mock.patch.object(m, "velocidade", side_effect=proibido), mock.patch.object(m, "vetores", side_effect=proibido), \
+                 mock.patch.object(m, "descarregar", side_effect=proibido), mock.patch.object(m, "vram_mb", return_value=1000), \
+                 mock.patch.object(m, "fora_do_roteador", return_value={"geracao_tok_s": 1.0}), \
+                 mock.patch("builtins.print"):
+                m._medir(argparse.Namespace(**(base | opcoes)), {"id": "x", "tipo": "leve"}, False, {}, lambda modelo, secao, *resto: guardadas.append(secao))
+            return guardadas
+        self.assertEqual(secoes(processador=True), ["processador"])
+        self.assertEqual(secoes(processador=True, fios=4), ["processador_fios"])
+        self.assertEqual(secoes(limite="4096,6144"), ["limite_vram", "limite_vram"])
+        self.assertEqual(secoes(processador=True, limite="4096"), ["processador", "limite_vram"])
+        with self.assertRaises(AssertionError):                                    # sem opcao nenhuma, a medida e a do servidor de modelos
+            secoes()
+
+    def test_cada_maquina_tem_o_seu_arquivo_de_medidas(self):
+        m = self.medir
+        catalogo = m.RAIZ / "catalogo"
+        self.assertEqual(m.arquivo_das_medidas(""), catalogo / "medidas.json")
+        self.assertEqual(m.arquivo_das_medidas("notebook-i5-8gb"), catalogo / "medidas-notebook-i5-8gb.json")
+        for ruim in ("Meu PC", "laboratorio", "..\\fora", "a", "x" * 40, "joão"):
+            with self.assertRaises(ValueError):
+                m.arquivo_das_medidas(ruim)
+
+    def test_processador_com_menos_fios(self):
+        m = self.medir
+        self.assertEqual(m.argumentos_do_processador(True, None), ["--device", "none"])
+        self.assertEqual(m.argumentos_do_processador(False, None), [])
+        self.assertEqual(m.argumentos_do_processador(True, 4), ["--device", "none", "--threads", "4", "--threads-batch", "4"])
+
+    def test_erro_de_palavras(self):
+        erro = self.medir.erro_de_palavras
+        self.assertEqual(erro("O corte seco troca de plano.", "o corte seco troca de plano"), (0.0, 6))   # caixa e pontuacao nao contam
+        self.assertEqual(erro("o corte seco troca de plano", "o corte troca de plano"), (round(1 / 6, 4), 6))        # uma palavra a menos
+        self.assertEqual(erro("o corte seco troca de plano", "o corte seco troca de plano já"), (round(1 / 6, 4), 6))  # uma a mais
+        self.assertEqual(erro("o corte seco troca de plano", "o porte seco troca de pano"), (round(2 / 6, 4), 6))      # duas trocadas
+        self.assertEqual(erro("ação e reação", "acao e reacao")[0], round(2 / 3, 4))                                  # acento errado e erro
+        self.assertEqual(erro("", "qualquer coisa"), (None, 0))
+
+    def test_transcricao_vira_vezes_o_tempo_real(self):
+        relato = ("whisper_print_timings:     load time =   762.34 ms\n"
+                  "whisper_print_timings:   encode time =  6229.78 ms /     1 runs (  6229.78 ms per run)\n"
+                  "whisper_print_timings:    total time =  7101.67 ms\n")
+        r = self.medir.resultado_da_transcricao(" O corte seco troca de plano.", relato, "O corte seco troca de plano.", 60.0, 9.9)
+        self.assertEqual((r["carga_s"], r["segundos"], r["segundos_de_audio"]), (0.8, 6.34, 60.0))
+        self.assertEqual((r["vezes_o_tempo_real"], r["erro_de_palavras"], r["palavras"]), (9.5, 0.0, 6))
+        sem_relato = self.medir.resultado_da_transcricao("o corte", "", "o corte seco", 30.0, 10.0)
+        self.assertEqual((sem_relato["carga_s"], sem_relato["segundos"], sem_relato["vezes_o_tempo_real"]), (None, 10.0, 3.0))   # vale o relogio
+
+    def test_raciocinio_e_classificado_pelo_que_se_viu(self):
+        c = self.medir.classificar_raciocinio
+        self.assertEqual(c(padrao=900, pedido=None, desligado=0, com_limite=120, resposta_com_limite=True),
+                         {"padrao": "ligado", "desliga": True, "limite": True})
+        self.assertEqual(c(padrao=900, pedido=None, desligado=850, com_limite=880, resposta_com_limite=False),
+                         {"padrao": "ligado", "desliga": False, "limite": False})
+        self.assertEqual(c(padrao=0, pedido=700, desligado=0, com_limite=90, resposta_com_limite=True),
+                         {"padrao": "desligado", "desliga": True, "limite": True})
+        self.assertEqual(c(padrao=0, pedido=0, desligado=0, com_limite=0, resposta_com_limite=True),
+                         {"padrao": "não tem", "desliga": None, "limite": None})
+        # Raciocinio curto demais para o limite fazer diferenca: nao da para dizer se o limite funciona.
+        self.assertIsNone(c(padrao=100, pedido=None, desligado=0, com_limite=100, resposta_com_limite=True)["limite"])
+
+    def test_tarefas_do_estudio_entram_como_prova_do_modelo(self):
+        m = self.medir
+        def medida(modelo, jeito, rodadas, raciocinio="o do servidor (ligado), sem limite", **mais):
+            ordenadas = sorted(rodadas)
+            return {"modelo": modelo, "revisao": "a" * 40, "contrato": "2026.12.4", "motor": "llama.cpp b12138", "jeito": jeito,
+                    "quando": "2026-12-23T08:42:21", "raciocinio": raciocinio, "rodadas": rodadas, "total": 10,
+                    "mediana": ordenadas[len(ordenadas) // 2] if rodadas else None, "acertos_somados": sum(rodadas),
+                    "segundos_por_rodada": [100.0, 110.0, 90.0][:len(rodadas)], "por_tarefa": {"T01": 3, "T08": 0}} | mais
+        arquivo = {"formato": 1, "quem": "Estúdio", "medidas": [
+            medida("gemma-4-12b-qat", "CUDA, inteiro na placa (papel studio-agente)", [9, 9, 8]),
+            medida("gemma-4-12b-qat", "CUDA, inteiro na placa (papel studio-agente)", [9, 9, 8],
+                   "o do servidor (ligado), com limite de 600 tokens por pedido", quando="2026-12-23T08:36:11"),
+            medida("gemma-4-26b-a4b-qat", "CUDA, dividido entre a placa e a RAM (pedido pelo id)", [9, 10, 9]),
+            medida("gemma-4-e2b", "Vulkan, inteiro na placa", [7, 7, 6]),
+            medida("modelo-que-nao-existe", "CUDA, inteiro na placa", [1, 1, 1]),
+            medida("gemma-4-e4b", "no celular", [7, 6, 7]),
+            medida("gemma-4-e4b", "CUDA, inteiro na placa", [], mediana=None)],
+            # Medida antiga, anotada a mao: sem jeito nem total, e com o tempo em palavras. Entra ao lado da atual.
+            "anteriores": [{"modelo": "gemma-4-12b-qat", "quando": "2026-12-23, de 01h50 a 02h00", "rodadas": [9, 9, 9],
+                            "segundos_por_rodada": "cerca de 72 cada", "raciocinio": "o do servidor (ligado), sem limite"}]}
+        guardados, avisos = m.importar_tarefas(arquivo, {"gemma-4-12b-qat", "gemma-4-26b-a4b-qat", "gemma-4-e2b", "gemma-4-e4b"})
+        self.assertEqual(guardados, 3)
+        self.assertEqual(len(avisos), 3)
+        self.assertTrue(any("modelo-que-nao-existe" in a for a in avisos))
+        principal = self.guardado("gemma-4-12b-qat")["tarefas_do_estudio"]["cuda"]
+        self.assertEqual((principal["acertos"], principal["total"], principal["rodadas"], principal["acertos_somados"], principal["segundos"]),
+                         (9, 10, [9, 9, 8], 26, 100.0))                            # a nota e a mediana das rodadas; o tempo, tambem
+        self.assertEqual((principal["raciocinio"], principal["limite_de_raciocinio"]), ("ligado", None))
+        self.assertEqual((principal["fonte"], principal["quando"], principal["contrato"], principal["motor"], principal["revisao"]),
+                         ("Estúdio", "2026-12-23", "2026.12.4", "llama.cpp b12138", "a" * 40))
+        self.assertEqual(principal["por_tarefa"], {"T01": 3, "T08": 0})
+        self.assertEqual(principal["como"], "inteiro na placa (papel studio-agente)")
+        self.assertEqual(len(principal["outras"]), 2)                              # a medida com limite e a antiga ficam ao lado
+        self.assertEqual((principal["outras"][1]["anterior"], principal["outras"][1]["acertos_somados"]), (True, 27))
+        self.assertEqual((principal["outras"][0]["limite_de_raciocinio"], principal["outras"][0]["acertos_somados"]), (600, 26))
+        self.assertEqual(self.guardado("gemma-4-26b-a4b-qat")["tarefas_do_estudio"]["cuda"]["como"], "dividido entre a placa e a RAM (pedido pelo id)")
+        self.assertEqual(self.guardado("gemma-4-e2b")["tarefas_do_estudio"]["vulkan"]["acertos"], 7)
+        self.assertEqual(m.importar_tarefas({"medidas": "errado"}, set()), (0, ["o arquivo não tem a lista medidas"]))
 
 
 if __name__ == "__main__":

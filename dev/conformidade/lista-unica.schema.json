@@ -34,7 +34,7 @@
       "properties": {
         "cortes": {
           "type": "object",
-          "description": "Por papel, o mínimo que um modelo precisa para ser indicado. Nomes terminados em _min: o valor medido tem de ser igual ou maior. Acertos são fração de 0 a 1.",
+          "description": "Por papel, o mínimo que um modelo precisa para ser indicado. Cada corte se chama <nome>_min: o nome é o de uma prova (ferramentas, instrucao, tarefas, busca; vale a fração de acertos, de 0 a 1) ou o de um campo da medida (geracao_tok_s, trechos_s, vezes_o_tempo_real).",
           "additionalProperties": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0 } }
         },
         "empate": {
@@ -136,13 +136,20 @@
             "acertos": { "type": "integer", "minimum": 0 },
             "total": { "type": "integer", "minimum": 1 },
             "raciocinio": { "type": ["string", "null"] },
-            "rodadas": { "type": ["integer", "null"] },
-            "segundos": { "type": ["number", "null"] },
+            "rodadas": { "type": ["array", "null"], "items": { "type": "integer" }, "description": "Os acertos de cada rodada. acertos é a mediana delas." },
+            "acertos_somados": { "type": ["integer", "null"], "description": "A soma dos acertos das rodadas, para comparar modelos de mesma mediana." },
+            "segundos": { "type": ["number", "null"], "description": "A mediana dos segundos por rodada." },
+            "limite_de_raciocinio": { "type": ["integer", "null"], "description": "O limite de raciocínio por pedido, em tokens; nulo sem limite." },
+            "por_tarefa": { "type": "object", "description": "Em quantas rodadas cada tarefa foi resolvida." },
+            "como": { "type": "string", "description": "Como o modelo rodou: inteiro na placa, ou dividido com a RAM." },
+            "outras": { "type": "array", "description": "Outras medidas do mesmo modelo no mesmo jeito (com limite de raciocínio, mais antigas)." },
             "fonte": { "type": "string" },
             "quando": { "type": "string" }
           }
         },
-        "falhas": { "type": "array", "items": { "type": "string" } }
+        "falhas": { "type": "array", "items": { "type": "string" } },
+        "data": { "type": "string", "description": "O dia das provas curtas." },
+        "motor": { "type": "string", "description": "O motor das provas curtas, quando elas o guardaram." }
       }
     },
     "modelo": {

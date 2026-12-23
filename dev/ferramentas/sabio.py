@@ -277,6 +277,14 @@ def pedido_local_ok(host: str | None, origem: str | None) -> bool:
 
 
 def servidor_ok(url: str) -> bool:
+    """O servico responde neste endereco? Antes do pedido, confere se a porta esta aberta, com prazo curto: no
+    Windows, uma porta fechada desta maquina leva 2 segundos para recusar a conexao, e a Central pergunta por
+    quatro servicos a cada consulta do estado."""
+    partes = urllib.parse.urlsplit(url)
+    try:
+        socket.create_connection((partes.hostname or "127.0.0.1", partes.port or 80), timeout=0.3).close()
+    except OSError:
+        return False
     try:
         urllib.request.urlopen(url, timeout=3)
         return True

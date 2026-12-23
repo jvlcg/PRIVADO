@@ -13,7 +13,8 @@ A Central usa a parte rapida em POST /api/medir. As medidas alimentam GET /api/m
 Uso:
   medir.py MODELO                    # na placa, pelo servidor de modelos ja ligado (porta 8080)
   medir.py MODELO --qualidade        # mais as provas em portugues
-  medir.py MODELO --processador      # so no processador, num servidor proprio e temporario (porta 8098)
+  medir.py MODELO --processador      # so no processador, num servidor proprio e temporario (porta 8098); nao toca
+                                     # no servidor de modelos nem na placa
   medir.py MODELO --limite 4096,6144 # como numa placa de 4 e de 6 GB (a divisao placa/RAM e real; a
                                      # velocidade e a desta placa, entao vale como teto)
   medir.py MODELO --proprio --qualidade   # na placa, num servidor temporario com os mesmos ajustes do servidor
@@ -22,6 +23,15 @@ Uso:
   medir.py MODELO --proprio --mtp-de OUTRO   # com a cabeca MTP de outro modelo do catalogo
   medir.py MODELO --proprio --exe CAMINHO\\llama-server.exe --dispositivo Vulkan0 --rotulo vulkan-b11901
                                      # o mesmo com outro motor (Vulkan, so processador): guarda em "motores"
+  medir.py MODELO --processador --fios 4    # so no processador com 4 fios: o teto de um processador menor
+  medir.py MODELO --raciocinio       # o modelo raciocina? da para desligar? o limite por pedido funciona?
+  medir.py whisper-large-v3-turbo --transcricao                 # transcricao na placa
+  medir.py whisper-large-v3-turbo --transcricao --processador [--fios 4]   # e so no processador
+  medir.py --tarefas ARQUIVO.json    # junta as tarefas reais do Estudio como prova de cada modelo
+  medir.py --carimbar                # poe o motor nas medidas antigas que nao o guardaram
+  medir.py MODELO --processador --exe MOTOR --rotulo cpu-b11901 --maquina notebook-i5
+                                     # noutra maquina (o SSD ligado nela): guarda em catalogo\\medidas-notebook-i5.json.
+                                     # O scripts\\medir-este-pc.ps1 faz isso sozinho.
   medir.py MODELO --sem-guardar      # so mostra
 """
 from __future__ import annotations
@@ -35,6 +45,7 @@ import math
 import os
 import re
 import secrets
+import statistics
 import struct
 import subprocess
 import sys
@@ -43,6 +54,7 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
+import wave
 import zlib
 from pathlib import Path
 
@@ -160,18 +172,20 @@ def no_roteador() -> list[str]:
 
 
 @contextlib.contextmanager
-def placa_reservada(motivo: str, segundos: int = 600):
+def placa_reservada(motivo: str, segundos: int = 600, vram_mb: int | None = None):
     """Pede a placa a Central enquanto a medida roda, como qualquer programa deve fazer (contrato do cofre):
     prioridade 5 tira da memoria os modelos parados e espera, sem cortar, um modelo que esteja respondendo.
+    Sem vram_mb, pede a placa quase toda (medida de modelo de conversa); com ele, so aquele tanto.
     Com a Central fechada, so esvazia o servidor de modelos."""
     token = ""
     try:
         gpu, _, status = http(f"{CENTRAL}/api/gpu", timeout=15)
     except OSError:
-        esvaziar_roteador()
+        if vram_mb is None:
+            esvaziar_roteador()
         yield
         return
-    pedido = max(1024, int(gpu.get("total_mb") or 12288) - 512 - 2300)  # tudo menos a tela do Windows e a folga
+    pedido = vram_mb or max(1024, int(gpu.get("total_mb") or 12288) - 512 - 2300)  # tudo menos a tela do Windows e a folga
     for tentativa in range(40):
         r, _, status = http(f"{CENTRAL}/api/gpu/reservar", {"quem": "Cofre: medidas", "vram_mb": pedido, "prioridade": 5,
                                                               "motivo": motivo[:200], "segundos": segundos}, timeout=90)
@@ -255,13 +269,16 @@ def vetores(base: str, modelo: str, chave: str) -> dict:
     a, s, status = http(f"{base}/v1/embeddings", {"model": modelo, "input": ["corte seco"]}, chave)
     if status != 200:
         raise RuntimeError(f"{modelo}: o servidor respondeu {status}: {a.get('erro')}")
+    lote = {"model": modelo, "input": [TEXTO[:400]] * 32}
     with Consumo() as c:
-        b, s2, _ = http(f"{base}/v1/embeddings", {"model": modelo, "input": [TEXTO[:400]] * 32}, chave)
+        b, frio, _ = http(f"{base}/v1/embeddings", lote, chave)   # o primeiro lote paga o aquecimento (no Vulkan, muito)
+        _, morno, _ = http(f"{base}/v1/embeddings", lote, chave)  # o segundo e o que vale: o motor ja aquecido
     depois = vram_mb()
     return {"carga_s": None if estava else round(s, 1), "dimensao": len(a["data"][0]["embedding"]),
-            "trechos_s": round(32 / s2) if s2 else None, "tokens_do_lote": (b.get("usage") or {}).get("prompt_tokens"),
+            "trechos_s": round(32 / morno) if morno else None, "trechos_s_frio": round(32 / frio) if frio else None,
+            "tokens_do_lote": (b.get("usage") or {}).get("prompt_tokens"),
             "vram_mb": None if estava or antes is None or depois is None else max(0, depois - antes),
-            "segundos": round(c.segundos, 2), "watts": c.watts, "wh_do_lote": c.wh}
+            "segundos": round(morno, 2), "watts": c.watts, "wh_do_lote": round(c.watts * morno / 3600, 4) if c.watts else None}
 
 
 # ---------- Provas em portugues, conferidas por codigo ----------
@@ -651,8 +668,15 @@ def argumentos_proprios(m: dict, mtp: bool = True, mtp_de: str | None = None) ->
     return extra, int(m.get("contexto") or CONTEXTO_TEMPORARIO), com_mtp
 
 
+def argumentos_do_processador(com_placa: bool, fios: int | None) -> list[str]:
+    """Para rodar so no processador: sem a placa (se o motor enxerga uma) e, se pedido, com menos fios, que e o
+    teto de um processador menor (a memoria desta maquina continua mais rapida que a dele)."""
+    return (["--device", "none"] if com_placa else []) + (["--threads", str(fios), "--threads-batch", str(fios)] if fios else [])
+
+
 def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = False, provas: bool = False,
-                     mtp: bool = True, mtp_de: str | None = None, exe: Path | None = None, dispositivo: str = "") -> dict:
+                     mtp: bool = True, mtp_de: str | None = None, exe: Path | None = None, dispositivo: str = "",
+                     fios: int | None = None) -> dict:
     """Num servidor temporario so deste modelo. Tres jeitos: so no processador (o padrao); como numa placa de
     limite_mb (o llama.cpp divide o modelo entre a placa e a RAM deixando livre o que uma placa menor nao teria);
     ou na placa inteira com os ajustes do servidor de modelos (proprio). Com provas, roda no mesmo servidor as
@@ -671,7 +695,7 @@ def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = Fals
             raise RuntimeError(f"Esta placa não tem como simular {limite_mb} MB agora (memória livre de menos).")
         extra = ["--fit", "on", "--fit-target", str(margem)]
     else:
-        extra = ["--device", "none"] if tem_placa(exe or _llama_server()) else []
+        extra = argumentos_do_processador(tem_placa(exe or _llama_server()), fios)
     de_busca = m.get("tipo") == "embeddings"
     antes = vram_mb()
     with servidor_temporario(m, extra, contexto=contexto, exe=exe) as (base, chave, processo, ligou):
@@ -686,6 +710,8 @@ def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = Fals
         v["ram_pico_mb"] = _ram_pico_mb(processo)
     if proprio:
         v["mtp"] = com_mtp
+    if fios:
+        v["fios"] = fios
     if proprio or limite_mb:
         v["placa_antes_mb"] = antes  # acima de uns 2.500 MB, outro programa ja estava usando a placa
     intrusos = no_roteador() if (proprio or limite_mb) else []
@@ -696,12 +722,57 @@ def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = Fals
 
 # ---------- Guardar e ler ----------
 
+def arquivo_das_medidas(apelido: str = "") -> Path:
+    """Onde ficam as medidas de uma maquina: as do laboratorio em medidas.json; as de outra (o SSD ligado num PC
+    emprestado), num arquivo com o apelido dela. O apelido descreve a maquina, nunca uma pessoa."""
+    if not apelido:
+        return RAIZ / "catalogo" / "medidas.json"
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,29}", apelido) or apelido == "laboratorio":
+        raise ValueError("apelido inválido: use de 2 a 30 letras minúsculas, números ou hífen")
+    return RAIZ / "catalogo" / f"medidas-{apelido}.json"
+
+
 def ler_medidas() -> dict:
     try:
         d = json.loads(MEDIDAS.read_text(encoding="utf-8-sig"))
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def _motor_da_medida(secao: str, chave_extra: str | None) -> str:
+    """O motor de uma medida: o do rotulo, em "motores" (ex.: vulkan-b11901), ou o llama.cpp instalado."""
+    achado = re.search(r"b(\d+)", chave_extra or "") if secao == "motores" else None
+    return f"llama.cpp b{achado.group(1)}" if achado else "llama.cpp " + _llama_server().parent.name
+
+
+# Secoes de medidas.json que guardam varias medidas, cada uma com um nome; as outras guardam uma so.
+SECOES_COM_NOME = ("proprio", "motores", "limite_vram", "processador_fios", "transcricao", "tarefas_do_estudio")
+
+
+def carimbar_motor() -> int:
+    """Poe o motor nas medidas antigas, feitas antes de cada medida guardar o seu. Elas foram todas feitas com o
+    motor que o arquivo diz no topo (ou com o do rotulo). Sem isso, atualizar o motor trocaria o nome do motor de
+    medida que nao foi refeita. Devolve quantas mudou."""
+    d = ler_medidas()
+    geral = str(d.get("motor") or "")
+    mudou = 0
+    for medidas in (d.get("modelos") or {}).values():
+        for secao, valor in medidas.items():
+            if not isinstance(valor, dict):
+                continue
+            for nome, medida in (valor.items() if secao in SECOES_COM_NOME else [(None, valor)]):
+                if isinstance(medida, dict) and "motor" not in medida:
+                    achado = re.search(r"b(\d+)", nome or "") if secao == "motores" else None
+                    motor = f"llama.cpp b{achado.group(1)}" if achado else geral
+                    if motor:
+                        medida["motor"] = motor
+                        mudou += 1
+    if mudou:
+        tmp = MEDIDAS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        tmp.replace(MEDIDAS)
+    return mudou
 
 
 def guardar(modelo: str, secao: str, dados: dict, chave_extra: str | None = None) -> None:
@@ -711,7 +782,8 @@ def guardar(modelo: str, secao: str, dados: dict, chave_extra: str | None = None
     d["motor"] = "llama.cpp " + _llama_server().parent.name
     d.setdefault("maquina", maquina())
     m = d.setdefault("modelos", {}).setdefault(modelo, {})
-    dados = dados | {"quando": time.strftime("%Y-%m-%d")}
+    # Cada medida guarda o motor e o dia em que foi feita; quem mediu pode dizer os dois (transcricao, tarefas do Estudio).
+    dados = {"motor": _motor_da_medida(secao, chave_extra), "quando": time.strftime("%Y-%m-%d")} | dados
     if chave_extra:
         m.setdefault(secao, {})[chave_extra] = dados
     else:
@@ -735,8 +807,246 @@ def maquina() -> dict:
                              timeout=5, creationflags=SEM_JANELA).stdout.strip()
     except Exception:
         pass
+    if not gpu:  # sem placa da NVIDIA: o nome que o Windows da ao video (integrado, AMD, Intel)
+        gpu = "; ".join(l.strip() for l in ps("(Get-CimInstance Win32_VideoController).Name").splitlines() if l.strip())
     return {"processador": ps("(Get-CimInstance Win32_Processor).Name"), "placa": gpu,
             "ram_gb": round(int(ps("(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory") or 0) / 2**30)}
+
+
+# ---------- Transcricao: quantas vezes mais rapido que o audio, e quantas palavras erra ----------
+
+# O texto da prova de transcricao, dito pelas duas vozes do Piper. Sem numeros nem nomes proprios, para o acerto nao
+# depender de como se escreve um numero. O Piper e so do laboratorio (GPL-3.0): ele faz o audio, nao vai em produto.
+FALA = (
+    "Hoje vamos editar um vídeo curto do começo ao fim.",
+    "Primeiro eu abro o projeto e confiro se o som está limpo.",
+    "Depois corto os trechos em que ninguém fala e junto as partes boas.",
+    "O programa cria a legenda sozinho, mas eu sempre leio tudo antes de publicar.",
+    "Quando uma palavra sai errada, eu corrijo na hora e sigo em frente.",
+    "A música de fundo precisa ficar baixa para não atrapalhar a voz.",
+    "No final eu escolho uma imagem bonita para a capa e escrevo um título simples.",
+    "Se o vídeo ficar longo demais, vale tirar o que se repete.",
+    "Um corte seco funciona melhor do que um efeito exagerado.",
+    "A cor da imagem pode ser ajustada com calma, um pouco de cada vez.",
+    "Antes de exportar, assisto ao vídeo inteiro mais uma vez, com atenção.",
+    "Guardo uma cópia do projeto em outro disco, porque um arquivo perdido dá muito trabalho.",
+    "Por último, envio o vídeo e anoto o que posso melhorar no próximo.",
+)
+PASTA_DE_PROVA = RAIZ / "cache" / "medidas"
+
+
+def erro_de_palavras(referencia: str, transcrito: str) -> tuple[float | None, int]:
+    """(fracao de palavras erradas, palavras da referencia). Caixa e pontuacao nao contam; acento conta. E a conta
+    de sempre: trocas, faltas e sobras, divididas pelo tamanho da referencia."""
+    palavras = lambda t: re.sub(r"[^\w\s]|_", " ", t.lower()).split()  # noqa: E731
+    certo, veio = palavras(referencia), palavras(transcrito)
+    if not certo:
+        return None, 0
+    linha = list(range(len(veio) + 1))
+    for i, a in enumerate(certo, 1):
+        nova = [i]
+        for j, b in enumerate(veio, 1):
+            nova.append(min(linha[j] + 1, nova[j - 1] + 1, linha[j - 1] + (a != b)))
+        linha = nova
+    return round(linha[-1] / len(certo), 4), len(certo)
+
+
+def resultado_da_transcricao(texto: str, relato: str, referencia: str, segundos_de_audio: float, relogio_s: float) -> dict:
+    """Do que o whisper.cpp devolveu: o tempo de carga e o de trabalho (do relato dele; sem relato, vale o relogio),
+    quantas vezes mais rapido que o audio e o erro de palavras."""
+    tempos = {nome: float(valor) for nome, valor in re.findall(r"whisper_print_timings:\s+(load|total) time =\s*([\d.]+) ms", relato)}
+    carga = tempos.get("load")
+    trabalho = (tempos["total"] - (carga or 0)) / 1000 if "total" in tempos else relogio_s
+    erro, palavras = erro_de_palavras(referencia, texto)
+    return {"carga_s": None if carga is None else round(carga / 1000, 1), "segundos": round(trabalho, 2),
+            "segundos_de_audio": round(segundos_de_audio, 1),
+            "vezes_o_tempo_real": round(segundos_de_audio / trabalho, 1) if trabalho > 0 else None,
+            "erro_de_palavras": erro, "palavras": palavras}
+
+
+def audio_de_prova() -> tuple[Path, float]:
+    """(arquivo, segundos) do audio da prova: FALA, metade em cada voz do Piper. Feito uma vez e guardado."""
+    destino = PASTA_DE_PROVA / "fala-de-prova.wav"
+    if not destino.is_file():
+        PASTA_DE_PROVA.mkdir(parents=True, exist_ok=True)
+        uv = sorted((RAIZ / "motores" / "uv").glob("*/uv.exe"))
+        if not uv:
+            raise RuntimeError("uv.exe não encontrado em motores\\uv: sem ele não dá para fazer o áudio da prova.")
+        # O mesmo ambiente do Preparar-Uv (comum.ps1): o Python e os pacotes do uv ficam no SSD, nao no disco do sistema.
+        ambiente = os.environ | {"UV_PYTHON_INSTALL_DIR": str(RAIZ / "motores" / "python"), "UV_CACHE_DIR": str(RAIZ / "cache" / "uv"),
+                                 "UV_TOOL_DIR": str(RAIZ / "motores" / "uv-tools"), "UV_PYTHON_PREFERENCE": "only-managed",
+                                 "UV_PYTHON_BIN_DIR": str(RAIZ / "motores" / "python" / "bin"), "UV_PYTHON_INSTALL_BIN": "0",
+                                 "PYTHONIOENCODING": "utf-8"}
+        meio = len(FALA) // 2
+        partes = []
+        for voz, frases in (("faber", FALA[:meio]), ("cadu", FALA[meio:])):
+            parte = PASTA_DE_PROVA / f"fala-{voz}.wav"
+            feito = subprocess.run([str(uv[-1]), "run", "--offline", "--script", str(Path(__file__).with_name("falar.py")),
+                                    "--modelo", str(RAIZ / "modelos" / "audio" / "piper" / f"pt_BR-{voz}-medium.onnx"),
+                                    "--saida", str(parte), " ".join(frases)],
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900,
+                                   creationflags=SEM_JANELA, env=ambiente)
+            if feito.returncode != 0 or not parte.is_file():
+                raise RuntimeError(f"O Piper não fez o áudio da prova: {(feito.stderr or feito.stdout)[-300:]}")
+            partes.append(parte)
+        with wave.open(str(destino), "wb") as inteiro:
+            for i, parte in enumerate(partes):
+                with wave.open(str(parte)) as w:
+                    if i == 0:
+                        inteiro.setparams(w.getparams())
+                    inteiro.writeframes(w.readframes(w.getnframes()))
+    with wave.open(str(destino)) as w:
+        return destino, w.getnframes() / w.getframerate()
+
+
+def transcricao(m: dict, jeito: str = "cuda", fios: int | None = None) -> dict:
+    """Transcreve o audio da prova com o whisper.cpp e mede: na placa (cuda) ou so no processador, com todos os
+    nucleos ou com menos fios (o teto de um processador menor)."""
+    achados = sorted((RAIZ / "motores" / "whisper.cpp").glob("**/whisper-cli.exe"))
+    if not achados:
+        raise RuntimeError("whisper-cli.exe não encontrado em motores\\whisper.cpp.")
+    exe = achados[-1]
+    primeiro = (m.get("arquivos") or [{}])[0]
+    modelo = RAIZ / "modelos" / str(m.get("pasta") or "") / (primeiro.get("destino") or Path(str(primeiro.get("caminho") or "")).name)
+    if not modelo.is_file():
+        raise RuntimeError(f"{m.get('id')}: arquivo do modelo não encontrado ({modelo}).")
+    audio, segundos_de_audio = audio_de_prova()
+    no_processador = jeito == "processador"
+    usar = fios or (max(1, (os.cpu_count() or 8) // 2) if no_processador else 4)
+    args = [str(exe), "-m", str(modelo), "-l", "pt", "-f", str(audio), "-nt", "-t", str(usar)] + (["-ng"] if no_processador else [])
+    antes = vram_mb()
+    pico = [antes or 0]
+    parar = threading.Event()
+
+    def vigiar():
+        while not parar.wait(0.25):
+            pico[0] = max(pico[0], vram_mb() or 0)
+    inicio = time.time()
+    with Consumo() as c:
+        p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=SEM_JANELA)
+        threading.Thread(target=vigiar, daemon=True).start()
+        try:
+            texto, relato = p.communicate(timeout=3600)
+        finally:
+            parar.set()
+    if p.returncode != 0:
+        raise RuntimeError(f"O whisper.cpp terminou com erro: {relato.decode('utf-8', 'replace')[-300:]}")
+    r = resultado_da_transcricao(texto.decode("utf-8", "replace"), relato.decode("utf-8", "replace"), " ".join(FALA),
+                                 segundos_de_audio, time.time() - inicio)
+    return r | {"vram_mb": 0 if no_processador or antes is None else max(0, pico[0] - antes), "ram_pico_mb": _ram_pico_mb(p),
+                "fios": usar, "watts": c.watts,
+                "wh_por_minuto_de_audio": round(c.wh / (segundos_de_audio / 60), 4) if c.wh else None,
+                "motor": "whisper.cpp " + exe.parents[1].name}
+
+
+# ---------- Raciocinio: o modelo pensa antes de responder? da para desligar? o limite por pedido funciona? ----------
+
+PERGUNTA_QUE_FAZ_PENSAR = ("Um trem sai às 8h a 60 km/h e outro às 9h a 90 km/h, do mesmo lugar e no mesmo sentido. A que horas o "
+                           "segundo alcança o primeiro? Explique o raciocínio com cuidado antes de responder.")
+RACIOCINIO_CURTO = 400  # caracteres; abaixo disso nao da para ver o limite fazendo diferenca
+
+
+def classificar_raciocinio(padrao: int, pedido: int | None, desligado: int, com_limite: int, resposta_com_limite: bool) -> dict:
+    """Dos caracteres de raciocinio vistos em cada pedido: sem dizer nada (padrao), pedindo raciocinio (so quando o
+    padrao veio sem), desligando, e com limite de 40 tokens. Devolve padrao ("ligado", "desligado" ou "não tem"),
+    desliga e limite (None quando nao deu para ver)."""
+    com_raciocinio = padrao or pedido or 0
+    if not com_raciocinio:
+        return {"padrao": "não tem", "desliga": None, "limite": None}
+    limite = None if com_raciocinio < RACIOCINIO_CURTO else bool(resposta_com_limite and com_limite < com_raciocinio / 2)
+    return {"padrao": "ligado" if padrao else "desligado", "desliga": desligado == 0, "limite": limite}
+
+
+def _tamanhos(base: str, modelo: str, chave: str, **extra) -> tuple[int, int]:
+    """(caracteres de raciocinio, caracteres de resposta) de um pedido com a pergunta que faz pensar."""
+    r, _, status = http(f"{base}/v1/chat/completions", {"model": modelo, "messages": [{"role": "user", "content": PERGUNTA_QUE_FAZ_PENSAR}],
+                                                       "max_tokens": 700, "temperature": 0, "cache_prompt": False, **extra}, chave)
+    if status != 200:
+        raise RuntimeError(f"{modelo}: o servidor respondeu {status}: {r.get('erro')}")
+    m = (r.get("choices") or [{}])[0].get("message") or {}
+    texto = m.get("content") or ""
+    dentro = "".join(re.findall(r"<think>(.*?)(?:</think>|$)", texto, flags=re.S))  # modelo que pensa dentro do content
+    return len(m.get("reasoning_content") or "") + len(dentro), len(re.sub(r"<think>.*?(?:</think>|$)", "", texto, flags=re.S).strip())
+
+
+def raciocinio(base: str, modelo: str, chave: str) -> dict:
+    padrao, _ = _tamanhos(base, modelo, chave)
+    ligar = {"chat_template_kwargs": {"enable_thinking": True}}
+    pedido = None if padrao else _tamanhos(base, modelo, chave, **ligar)[0]
+    desligado, _ = _tamanhos(base, modelo, chave, **SEM_RACIOCINIO)
+    com_limite, resposta = _tamanhos(base, modelo, chave, reasoning_budget_tokens=40, **(ligar if pedido else {}))
+    return classificar_raciocinio(padrao, pedido, desligado, com_limite, resposta > 0) | {
+        "caracteres": {"padrao": padrao, "pedido": pedido, "desligado": desligado, "com_limite": com_limite}}
+
+
+# ---------- As tarefas reais do Estudio: a prova de grau 3 ----------
+
+def _jeito_do_texto(texto) -> tuple[str | None, str]:
+    """"CUDA, inteiro na placa (papel studio-agente)" -> ("cuda", "inteiro na placa (papel studio-agente)")."""
+    limpo = str(texto or "").strip()
+    for comeco, jeito in (("cuda", "cuda"), ("vulkan", "vulkan"), ("processador", "processador"), ("cpu", "processador")):
+        if limpo.lower().startswith(comeco):
+            return jeito, limpo[len(comeco):].lstrip(" ,:;-").strip()
+    return None, limpo
+
+
+def _resumo_das_tarefas(r: dict, como: str) -> dict:
+    """De uma medida do arquivo do Estudio, o que fica guardado: a nota (mediana das rodadas) e de onde ela veio."""
+    rodadas = [int(n) for n in r["rodadas"]]
+    segundos = [float(s) for s in r.get("segundos_por_rodada") or [] if isinstance(s, (int, float))]
+    raciocinio = str(r.get("raciocinio") or "").lower()
+    limite = re.search(r"limite de (\d+)", raciocinio)
+    resumo = {"acertos": r["mediana"] if isinstance(r.get("mediana"), int) else statistics.median_low(rodadas), "total": int(r["total"]),
+              "rodadas": rodadas, "acertos_somados": sum(rodadas),
+              "segundos": round(statistics.median(segundos), 1) if segundos else None,
+              "raciocinio": "desligado" if "deslig" in raciocinio else "ligado", "limite_de_raciocinio": int(limite.group(1)) if limite else None,
+              "por_tarefa": r.get("por_tarefa"), "como": como, "revisao": r.get("revisao"), "contrato": r.get("contrato"),
+              "motor": r.get("motor"), "quando": str(r.get("quando") or time.strftime("%Y-%m-%d"))[:10]}
+    return {k: v for k, v in resumo.items() if v is not None or k == "limite_de_raciocinio"}
+
+
+def importar_tarefas(dados: dict, conhecidos: set[str], fonte: str = "Estúdio") -> tuple[int, list[str]]:
+    """Junta as tarefas de edicao que o Estudio mediu as medidas de cada modelo, por jeito de rodar: a prova de grau 3.
+    O arquivo e o que o Estudio deixa na ponte (AAAA-MM-DD_tarefas.json): {"quem", "medidas": [{"modelo", "jeito",
+    "rodadas": [acertos de cada rodada], "total", "mediana", "segundos_por_rodada", "raciocinio", "por_tarefa", ...}],
+    "anteriores": [...]}. Com mais de uma medida do mesmo modelo no mesmo jeito, a de melhor nota fica na frente e as
+    outras, mais as anteriores, ficam em "outras". Devolve (quantos guardou, avisos)."""
+    medidas = dados.get("medidas") if isinstance(dados, dict) else None
+    if not isinstance(medidas, list):
+        return 0, ["o arquivo não tem a lista medidas"]
+    avisos: list[str] = []
+    grupos: dict[tuple[str, str], list[dict]] = {}
+    antigas: dict[tuple[str, str], list[dict]] = {}
+    for destino, lista in ((grupos, medidas), (antigas, dados.get("anteriores") if isinstance(dados.get("anteriores"), list) else [])):
+        for r in lista:
+            if not isinstance(r, dict):
+                avisos.append("medida que não é um objeto")
+                continue
+            modelo, total, rodadas = r.get("modelo"), r.get("total"), r.get("rodadas")
+            jeito, como = _jeito_do_texto(r.get("jeito"))
+            inteiro = lambda n: isinstance(n, int) and not isinstance(n, bool)  # noqa: E731
+            do_modelo = [chave for chave in grupos if chave[0] == modelo]
+            if destino is antigas and len(do_modelo) == 1:  # anotacao antiga, sem jeito ou total: valem os da medida atual
+                jeito = jeito or do_modelo[0][1]
+                total = total if inteiro(total) else grupos[do_modelo[0]][0]["total"]
+                r = r | {"total": total}
+            if modelo not in conhecidos:
+                avisos.append(f"{modelo}: não está no catálogo")
+            elif jeito is None:
+                avisos.append(f"{modelo}: jeito de rodar desconhecido ({r.get('jeito')})")
+            elif not inteiro(total) or total < 1 or not isinstance(rodadas, list) or not rodadas or not all(inteiro(n) and 0 <= n <= total for n in rodadas):
+                avisos.append(f"{modelo}: as rodadas não fecham com o total ({rodadas} de {total})")
+            else:
+                destino.setdefault((modelo, jeito), []).append(_resumo_das_tarefas(r, como))
+    for (modelo, jeito), lista in grupos.items():
+        lista.sort(key=lambda x: (x["acertos"], x["acertos_somados"]), reverse=True)  # empate: fica a ordem do arquivo
+        registro = lista[0] | {"fonte": str(dados.get("quem") or dados.get("fonte") or fonte)}
+        outras = lista[1:] + [x | {"anterior": True} for x in antigas.get((modelo, jeito), [])]
+        if outras:
+            registro["outras"] = [{k: x[k] for k in ("raciocinio", "limite_de_raciocinio", "acertos", "total", "rodadas", "acertos_somados",
+                                                      "segundos", "quando", "anterior") if k in x} for x in outras]
+        guardar(modelo, "tarefas_do_estudio", registro, jeito)
+    return len(grupos), avisos
 
 
 def rapida(modelo: str, tipo: str | None) -> dict:
@@ -751,9 +1061,15 @@ def main() -> int:
     except AttributeError:
         pass
     ap = argparse.ArgumentParser(description="Mede um modelo do cofre e guarda em catalogo\\medidas.json")
-    ap.add_argument("modelo")
+    ap.add_argument("modelo", nargs="?", default="")
     ap.add_argument("--qualidade", action="store_true", help="roda também as provas em português (ou o conjunto-ouro, na busca)")
     ap.add_argument("--processador", action="store_true", help="só no processador, num servidor temporário")
+    ap.add_argument("--fios", type=int, default=0, help="com --processador: quantos fios usar (o teto de um processador menor)")
+    ap.add_argument("--raciocinio", action="store_true", help="vê se o modelo raciocina, se dá para desligar e se o limite por pedido funciona")
+    ap.add_argument("--transcricao", action="store_true", help="mede a transcrição (modelo do whisper.cpp), na placa ou com --processador")
+    ap.add_argument("--tarefas", default="", help="arquivo do Estúdio com as tarefas reais de cada modelo, para juntar às medidas")
+    ap.add_argument("--carimbar", action="store_true", help="põe o motor nas medidas antigas que não o guardaram")
+    ap.add_argument("--maquina", default="", help="apelido de outra máquina: as medidas vão para catalogo\\medidas-APELIDO.json")
     ap.add_argument("--limite", default="", help="memórias de vídeo a simular, em MB, separadas por vírgula (ex.: 4096,6144,8192)")
     ap.add_argument("--sem-placa", action="store_true", help="pula a medida pelo servidor de modelos")
     ap.add_argument("--proprio", action="store_true",
@@ -765,6 +1081,25 @@ def main() -> int:
     ap.add_argument("--rotulo", default="", help="nome com que a medida de --exe é guardada (ex.: vulkan-b11901)")
     ap.add_argument("--sem-guardar", action="store_true")
     a = ap.parse_args()
+    if a.maquina:
+        global MEDIDAS
+        try:
+            MEDIDAS = arquivo_das_medidas(a.maquina)
+        except ValueError as erro:
+            print(str(erro), file=sys.stderr)
+            return 2
+    if a.carimbar:
+        print(f"{carimbar_motor()} medida(s) ganharam o motor.")
+        return 0
+    if a.tarefas:
+        try:
+            dados = json.loads(Path(a.tarefas).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as erro:
+            print(f"Não consegui ler {a.tarefas}: {erro}", file=sys.stderr)
+            return 2
+        guardados, avisos = importar_tarefas(dados, set(papeis.catalogo()))
+        print(f"{guardados} resultado(s) guardado(s)." + "".join(f"\n  aviso: {x}" for x in avisos))
+        return 1 if avisos else 0
     m = papeis.catalogo().get(a.modelo)
     if not m:
         print(f"{a.modelo} não está no catálogo.", file=sys.stderr)
@@ -772,6 +1107,28 @@ def main() -> int:
     de_busca = m.get("tipo") == "embeddings"
     saida: dict = {}
     salvar = (lambda *x: None) if a.sem_guardar else guardar
+    if a.transcricao:
+        if m.get("motor") != "whisper.cpp":
+            print(f"{a.modelo} não é um modelo do whisper.cpp.", file=sys.stderr)
+            return 2
+        chave_da_medida = "cuda" if not a.processador else f"processador-{a.fios}-fios" if a.fios else "processador"
+        if a.processador:
+            r = transcricao(m, "processador", a.fios or None)
+        else:
+            with placa_reservada(f"medindo a transcrição com {a.modelo}", 300, vram_mb=2500):
+                r = transcricao(m, "cuda")
+        salvar(a.modelo, "transcricao", r, chave_da_medida)
+        print(json.dumps({chave_da_medida: r}, ensure_ascii=False, indent=1))
+        return 0
+    if a.raciocinio:
+        chave = sabio.chave_api()
+        with placa_reservada(f"vendo o raciocínio de {a.modelo}", 300):
+            repouso = vram_mb()
+            r = raciocinio(sabio.LLM, a.modelo, chave)
+            descarregar(sabio.LLM, chave, a.modelo, repouso)
+        salvar(a.modelo, "raciocinio", r)
+        print(json.dumps({"raciocinio": r}, ensure_ascii=False, indent=1))
+        return 0
     usa_placa = a.proprio or bool(a.limite) or not (a.sem_placa or a.processador)
     if not usa_placa:
         return _medir(a, m, de_busca, saida, salvar)
@@ -804,7 +1161,9 @@ def _medir(a, m: dict, de_busca: bool, saida: dict, salvar) -> int:
         if imagem:
             saida["imagem"] = imagem
             salvar(a.modelo, "busca_de_imagem" if de_busca else "visao", imagem)
-    elif not a.sem_placa:
+    elif not (a.sem_placa or a.processador or a.limite):
+        # Pelo servidor de modelos, so quando nenhuma outra medida foi pedida: "--processador" e "--limite" medem so o
+        # que dizem. Esta medida carrega o modelo no servidor, entao so roda com a placa reservada (main).
         chave = sabio.chave_api()
         repouso = vram_mb()
         saida["placa"] = vetores(sabio.LLM, a.modelo, chave) if de_busca else velocidade(sabio.LLM, a.modelo, chave)
@@ -816,7 +1175,10 @@ def _medir(a, m: dict, de_busca: bool, saida: dict, salvar) -> int:
                 saida["visao"] = visao(sabio.LLM, a.modelo, chave)
                 salvar(a.modelo, "visao", saida["visao"])
         descarregar(sabio.LLM, chave, a.modelo, repouso)
-    if a.processador:
+    if a.processador and a.fios:
+        saida[f"processador_{a.fios}_fios"] = fora_do_roteador(m, fios=a.fios)
+        salvar(a.modelo, "processador_fios", saida[f"processador_{a.fios}_fios"], str(a.fios))
+    elif a.processador:
         saida["processador"] = fora_do_roteador(m)
         salvar(a.modelo, "processador", saida["processador"])
     for limite in [int(x) for x in a.limite.split(",") if x.strip()]:
