@@ -184,13 +184,14 @@ def _png_vermelho(lado: int = 64) -> str:
 # ---------- A suite ----------
 
 class Resposta:
-    def __init__(self, status: int, cabecalhos: dict, corpo: bytes):
+    def __init__(self, status: int, cabecalhos: dict, corpo: bytes, limpar=lambda texto: texto):
         self.status, self.cabecalhos = status, cabecalhos
         try:
             self.json = json.loads(corpo.decode("utf-8")) if corpo else None
         except ValueError:
             self.json = None
-        self.texto = corpo[:300].decode("utf-8", "replace")
+        # O comeco do corpo, para as frases de falha. A chave sai antes do corte: cortar primeiro deixaria um pedaco.
+        self.texto = limpar(corpo.decode("utf-8", "replace"))[:300]
 
     @property
     def codigo(self) -> str | None:
@@ -246,7 +247,7 @@ class Suite:
                 con.putheader(k, v)
             con.endheaders(dados)
             r = con.getresponse()
-            return Resposta(r.status, {k.lower(): v for k, v in r.getheaders()}, r.read())
+            return Resposta(r.status, {k.lower(): v for k, v in r.getheaders()}, r.read(), self.sem_chave)
         finally:
             con.close()
 
@@ -301,7 +302,7 @@ class Suite:
                         item |= {"estado": "pulado", "detalhe": "interrompida a pedido"}
                         parar = True
                     except Exception as e:  # resposta fora do formato, conexao recusada: tambem e falha, com o motivo
-                        item |= {"estado": "falhou", "detalhe": f"{type(e).__name__}: {e}"[:300]}
+                        item |= {"estado": "falhou", "detalhe": self.sem_chave(f"{type(e).__name__}: {e}")[:300]}
                     item["detalhe"] = self.sem_chave(item["detalhe"])
                     if "dados" in item and self.chave and self.chave in json.dumps(item["dados"], ensure_ascii=False):
                         del item["dados"]
