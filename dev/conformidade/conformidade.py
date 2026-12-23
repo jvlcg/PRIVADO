@@ -60,6 +60,15 @@ def versao_tupla(v: str) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", str(v)))
 
 
+def limpar_chave(chave: str) -> str:
+    """A chave, aparada nas pontas. Recusa a que tem espaco, acento ou caractere de controle: ela nao cabe num
+    cabecalho, e o erro do proprio Python citaria o valor. A mensagem daqui nunca repete a chave."""
+    chave = (chave or "").strip()
+    if any(not 33 <= ord(c) <= 126 for c in chave):
+        raise ValueError("a chave tem espaço, acento ou caractere de controle: confira o arquivo ou a variável de onde ela vem")
+    return chave
+
+
 # ---------- Conferir um JSON contra um esquema (so o que os esquemas daqui usam do JSON Schema) ----------
 
 def _do_tipo(v, tipo: str) -> bool:
@@ -203,7 +212,7 @@ class Suite:
                  avisar=None):
         self.central = central.rstrip("/")
         self.modelos = modelos.rstrip("/") if modelos else None   # sem isto, vale o enderecos.modelos do contrato
-        self.chave = chave or ""
+        self.chave = limpar_chave(chave)
         self.nivel = nivel
         self.avisar = avisar or (lambda item: None)
         self.espec = json.loads((AQUI / "contrato-de-bolso.json").read_text(encoding="utf-8"))
@@ -264,6 +273,10 @@ class Suite:
             ok = any((v is None) if t is None else (isinstance(v, t) and not (t in (int, float) and isinstance(v, bool))) for t in tipos)
             self.exigir(ok, f"{onde}.{nome}: tipo errado ({type(v).__name__})")
 
+    def sem_chave(self, texto: str) -> str:
+        """Tira a chave de um texto que vai para a tela ou para o relatorio (um erro inesperado pode cita-la)."""
+        return texto.replace(self.chave, "***") if self.chave else texto
+
     # ----- rodar -----
     def rodar(self) -> list[dict]:
         itens: list[dict] = []
@@ -289,6 +302,9 @@ class Suite:
                         parar = True
                     except Exception as e:  # resposta fora do formato, conexao recusada: tambem e falha, com o motivo
                         item |= {"estado": "falhou", "detalhe": f"{type(e).__name__}: {e}"[:300]}
+                    item["detalhe"] = self.sem_chave(item["detalhe"])
+                    if "dados" in item and self.chave and self.chave in json.dumps(item["dados"], ensure_ascii=False):
+                        del item["dados"]
                     if ident == "A00" and item["estado"] == "falhou":
                         itens.append(item)
                         self.avisar(item)
@@ -887,8 +903,12 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, IndexError):
             print(f"Não consegui ler a chave em {a.chave_arquivo}.", file=sys.stderr)
             return 2
+    try:
+        suite = Suite(a.central, a.modelos or None, chave, a.nivel, avisar=lambda item: print(linha(item), flush=True))
+    except ValueError as erro:
+        print(f"Não dá para usar esta chave: {erro}.", file=sys.stderr)
+        return 2
     print(f"Conferindo {a.central} (nível {a.nivel}). Ctrl+C para no meio e mostra o que já foi conferido.\n", flush=True)
-    suite = Suite(a.central, a.modelos or None, chave, a.nivel, avisar=lambda item: print(linha(item), flush=True))
     itens = suite.rodar()
     r = relatorio(a.central, itens, a.nivel)
     resumo = r["resumo"]

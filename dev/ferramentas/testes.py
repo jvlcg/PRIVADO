@@ -1496,6 +1496,32 @@ class SuiteDeConformidade(_CentralDeTeste, unittest.TestCase):
         self.assertEqual(r["resumo"]["passaram"] + r["resumo"]["pulados"], len(itens))
         self.assertRegex(r["contrato"], r"^\d{4}\.\d{1,2}\.\d+$")
 
+    def test_chave_nunca_aparece_nem_quando_um_erro_a_carrega(self):
+        c = self.conformidade
+        suite = c.Suite(self.base, chave=self.CHAVE)
+        with mock.patch.object(c.Suite, "pedir", side_effect=RuntimeError(f"cabeçalho recusado: Bearer {self.CHAVE}")):
+            itens = suite.rodar()
+        self.assertEqual(itens[0]["estado"], "falhou")
+        texto = json.dumps(itens, ensure_ascii=False)
+        self.assertNotIn(self.CHAVE, texto)
+        self.assertIn("***", texto)
+        # Chave com quebra de linha ou outro caractere de controle faria o proprio Python citar a chave no erro do
+        # cabecalho: a suite recusa antes de qualquer pedido, sem repetir o valor.
+        for ruim in ("chave-com\nquebra-0123456789", "chave com espaco 0123456789", "chave-\x00-0123456789"):
+            with self.assertRaises(ValueError) as erro:
+                c.Suite(self.base, chave=ruim)
+            self.assertNotIn(ruim, str(erro.exception))
+        self.assertEqual(c.Suite(self.base, chave="  " + self.CHAVE + "\r\n").chave, self.CHAVE)   # sobra nas pontas e so aparada
+        import contextlib
+        import io
+        tela, erros = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(tela), contextlib.redirect_stderr(erros):
+            self.assertEqual(c.main(["--central", self.base, "--chave-env", "CHAVE_DE_PROVA_RUIM"]), 0)
+            with mock.patch.dict(os.environ, {"CHAVE_DE_PROVA_RUIM": "com espaco no meio"}):
+                self.assertEqual(c.main(["--central", self.base, "--chave-env", "CHAVE_DE_PROVA_RUIM"]), 2)
+        self.assertIn("0 falharam", tela.getvalue())
+        self.assertNotIn("com espaco no meio", tela.getvalue() + erros.getvalue())
+
     def test_julgamentos_do_nivel_com_modelo(self):
         c = self.conformidade
         unitario = [0.6, 0.8]
