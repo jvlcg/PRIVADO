@@ -48,6 +48,22 @@ if (Test-Path -LiteralPath $ArquivoChave) {
     try { git check-ignore -q 'catalogo/chave-api.txt' 2>$null; $ignorada = ($LASTEXITCODE -eq 0) } finally { Pop-Location }
     if (-not $ignorada) { Problema 'catalogo\chave-api.txt nao esta no .gitignore' ; $achados++ }
 }
+# A chave do Estudio e o arquivo que junta as chaves para o servidor: mesma regra da chave principal.
+if (Test-Path -LiteralPath $ArquivoChaveEstudio) {
+    $chaveEstudio = (Get-Content -LiteralPath $ArquivoChaveEstudio -TotalCount 1).Trim()
+    if ($chaveEstudio) {
+        foreach ($a in @(Select-String -LiteralPath $textos -Pattern $chaveEstudio -SimpleMatch -ErrorAction SilentlyContinue)) {
+            Problema "a chave do Estudio esta em $(Caminho-Relativo $a.Path), linha $($a.LineNumber)"; $achados++
+        }
+    }
+}
+Push-Location $Raiz
+try {
+    foreach ($segredo in 'catalogo/chave-estudio.txt', 'catalogo/chaves-servidor.txt') {
+        git check-ignore -q $segredo 2>$null
+        if ($LASTEXITCODE -ne 0) { Problema "$segredo nao esta no .gitignore"; $achados++ }
+    }
+} finally { Pop-Location }
 if ($achados -eq 0) { Ok "nenhum segredo em $($textos.Count) arquivos" }
 if ($SoSegredos) { exit [int]($problemas.Count -gt 0) }
 

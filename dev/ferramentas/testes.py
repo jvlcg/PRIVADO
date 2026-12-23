@@ -882,7 +882,11 @@ class ReservaDeGpu(unittest.TestCase):
         self.placa = {"vram_total_gb": 12.0, "vram_usada_gb": 1.7, "watts": 30}
         self.trocas = [mock.patch.object(central, "placa", side_effect=lambda: dict(self.placa)),
                        mock.patch.object(central, "MODO_JOGO", Path(_PASTA_DOS_TESTES.name) / "sem-modo-jogo.txt"),
-                       mock.patch.object(central.time, "sleep", lambda s: None)]
+                       mock.patch.object(central.time, "sleep", lambda s: None),
+                       # Nenhum teste fala com o ComfyUI nem com o servidor de modelos de verdade.
+                       mock.patch.object(central, "comfyui_fila", return_value=None),
+                       mock.patch.object(central, "_ocupado", return_value=False),
+                       mock.patch.object(central, "modelos_na_memoria", return_value=[])]
         for t in self.trocas:
             t.start()
 
@@ -890,6 +894,70 @@ class ReservaDeGpu(unittest.TestCase):
         for t in self.trocas:
             t.stop()
         central.RESERVAS.clear()
+        central._comfyui["token"] = ""
+
+    def _com_modelo(self, descarregou=None):
+        """Um Gemma 12B na memoria (9 GB em uso); descarregar devolve a memoria."""
+        self.placa["vram_usada_gb"] = 9.0
+        def saiu(m):
+            self.placa["vram_usada_gb"] = 1.7
+            return {"ok": True}
+        return (mock.patch.object(central, "modelos_na_memoria", return_value=[{"id": "gemma-4-12b-qat", "estado": "loaded"}]),
+                mock.patch.object(central, "descarregar", side_effect=descarregou or saiu))
+
+    def test_pedido_que_nao_vai_caber_nao_descarrega_nada(self):
+        fixa = central.gpu_reservar("Cofre: ComfyUI", 8192, 5, segundos=600)      # sobra 12288 - 512 - 8192 = 3584
+        self.assertTrue(fixa["ok"])
+        modelos, descarregar = self._com_modelo()
+        with modelos, descarregar as d:
+            r = central.gpu_reservar("Studio", 4000, 5)
+        self.assertEqual((r["ok"], r["codigo"]), (False, "SEM_VRAM"))
+        d.assert_not_called()                                                     # tirar o modelo nao resolveria
+        self.assertEqual(r["descarregados"], [])
+        self.assertTrue(590 <= r["tente_em_s"] <= 600)                            # quando a reserva da frente vence
+
+    def test_descarregar_falso_so_usa_o_que_esta_livre(self):
+        modelos, descarregar = self._com_modelo()
+        with modelos, descarregar as d:
+            r = central.gpu_reservar("Studio", 6000, 5, pode_descarregar=False)
+            d.assert_not_called()
+            self.assertEqual(r["codigo"], "SEM_VRAM")
+            self.assertIsNone(r["tente_em_s"])                                    # quem segura e a memoria em uso, nao uma reserva
+            self.assertTrue(central.gpu_reservar("Studio", 2000, 5, pode_descarregar=False)["ok"])
+
+    def test_modelo_respondendo_so_sai_para_pedido_urgente(self):
+        modelos, descarregar = self._com_modelo()
+        with modelos, descarregar as d, mock.patch.object(central, "_ocupado", return_value=True):
+            r = central.gpu_reservar("Studio", 6000, 5)
+            self.assertEqual((r["codigo"], r["tente_em_s"]), ("OCUPADO", 30))
+            d.assert_not_called()
+            self.assertTrue(central.gpu_reservar("Studio", 6000, 8)["ok"])        # urgente tira assim mesmo
+            d.assert_called_once()
+
+    def test_comfyui_so_reserva_com_trabalho_na_fila(self):
+        self.assertIsNone(central.vigiar_comfyui_uma_vez())                       # desligado: nada
+        with mock.patch.object(central, "comfyui_fila", return_value=0):
+            central.vigiar_comfyui_uma_vez()
+        self.assertEqual(central.gpu_estado()["reservado_mb"], 0)                 # ligado e parado: nada
+        with mock.patch.object(central, "comfyui_fila", return_value=1):
+            central.vigiar_comfyui_uma_vez()
+            central.vigiar_comfyui_uma_vez()                                      # renova a mesma, nao cria outra
+        e = central.gpu_estado()
+        self.assertEqual((e["reservado_mb"], len(e["reservas"])), (central.RESERVA_COMFYUI_MB, 1))
+        self.assertRegex(e["reservas"][0]["expira_em"], r"[+-]\d\d:\d\d$")        # a hora vem com o fuso
+
+    def test_comfyui_parado_cede_o_que_guarda(self):
+        self.placa["vram_usada_gb"] = 9.0
+        def liberou():
+            self.placa["vram_usada_gb"] = 1.7
+            return True
+        with mock.patch.object(central, "comfyui_fila", return_value=0), \
+             mock.patch.object(central, "comfyui_guardado_mb", return_value=7400), \
+             mock.patch.object(central, "comfyui_liberar", side_effect=liberou) as livre:
+            self.assertFalse(central.gpu_reservar("Studio", 6000, 2)["ok"])       # prioridade baixa nao mexe no ComfyUI
+            livre.assert_not_called()
+            r = central.gpu_reservar("Studio", 6000, 5)
+        self.assertEqual((r["ok"], r["descarregados"]), (True, ["comfyui"]))
 
     def test_reserva_conta_e_libera(self):
         r = central.gpu_reservar("Studio", 6000, 5, "render")
@@ -917,7 +985,9 @@ class ReservaDeGpu(unittest.TestCase):
 
     def test_modo_jogo_e_pedido_grande_demais_negam(self):
         with mock.patch.object(central, "MODO_JOGO", Path(__file__)):      # um arquivo que existe = modo jogo ligado
-            self.assertIn("Modo jogo", central.gpu_reservar("Studio", 100)["texto"])
+            r = central.gpu_reservar("Studio", 100)
+            self.assertIn("Modo jogo", r["texto"])
+            self.assertEqual(r["codigo"], "MODO_JOGO")
         self.assertFalse(central.gpu_reservar("Studio", 50000)["ok"])
 
     def test_reserva_vence_sozinha(self):
@@ -1032,6 +1102,170 @@ class PapeisDoCofre(unittest.TestCase):
         r = central.voltar_modelo("rapida")
         self.assertFalse(r["ok"])
         self.assertIn("anterior", r["texto"])
+
+
+class ContratoComOutrosProgramas(unittest.TestCase):
+    """O que o editor Estudio espera da Central: versao, erro com frase e codigo, papeis estaveis."""
+
+    def setUp(self):
+        central.RESERVAS.clear()
+        self.trocas = [mock.patch.object(central, "placa", return_value={"vram_total_gb": 12.0, "vram_usada_gb": 1.7, "watts": 30}),
+                       mock.patch.object(central, "MODO_JOGO", Path(_PASTA_DOS_TESTES.name) / "sem-modo-jogo.txt"),
+                       mock.patch.object(central, "comfyui_fila", return_value=None),
+                       mock.patch.object(central, "_ocupado", return_value=False),
+                       mock.patch.object(central, "modelos_na_memoria", return_value=[]),
+                       mock.patch.object(central, "apelidos", return_value=None)]
+        for t in self.trocas:
+            t.start()
+        self.servidor = ThreadingHTTPServer(("127.0.0.1", 0), central.Central)
+        threading.Thread(target=self.servidor.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.servidor.server_address[1]}"
+
+    def tearDown(self):
+        self.servidor.shutdown()
+        self.servidor.server_close()
+        for t in self.trocas:
+            t.stop()
+        central.RESERVAS.clear()
+
+    def pedir(self, rota, corpo=None, bruto=None):
+        import urllib.error
+        import urllib.request
+        dados = bruto if bruto is not None else (None if corpo is None else json.dumps(corpo).encode())
+        req = urllib.request.Request(self.base + rota, dados, {"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_versao_do_contrato_e_documento(self):
+        import contrato
+        self.assertEqual(self.pedir("/health")[1], {"status": "ok", "contrato": contrato.VERSAO})
+        status, d = self.pedir("/api/contrato")
+        self.assertEqual((status, d["contrato"]), (200, contrato.VERSAO))
+        self.assertEqual([p["papel"] for p in d["papeis"]], ["studio-agente", "studio-visao", "studio-embeddings"])
+        rotas = {r["rota"] for r in d["rotas"]}
+        self.assertTrue({"/api/estado", "/api/modelos", "/api/medir", "/api/gpu/reservar", "/api/desligar"} <= rotas)
+        self.assertTrue(rotas & central.ROTAS_POST)
+        self.assertNotIn("/api/chave", rotas)                                      # nada pessoal entra no contrato
+        self.assertNotIn("/api/historico", rotas)
+        self.assertIn("| `SEM_VRAM` |", contrato.markdown())
+        self.assertRegex(contrato.VERSAO, r"^\d{4}\.\d{1,2}\.\d+$")
+
+    def test_pedido_errado_e_400_com_frase_nunca_500(self):
+        status, r = self.pedir("/api/gpu/reservar", {"quem": "Studio", "vram_mb": 1000, "prioridade": "alta"})
+        self.assertEqual((status, r["codigo"]), (400, "CAMPO_INVALIDO"))
+        self.assertIn("prioridade", r["erro"])
+        self.assertEqual(self.pedir("/api/gpu/reservar", {"quem": "Studio"})[1]["erro"], "falta o campo vram_mb")
+        self.assertEqual(self.pedir("/api/gpu/reservar", {"quem": "Studio", "vram_mb": 100, "prioridade": 11})[0], 400)
+        self.assertEqual(self.pedir("/api/gpu/reservar", {"quem": "Studio", "vram_mb": 100, "descarregar": "nao"})[0], 400)
+        self.assertEqual(self.pedir("/api/ligar", {"servico": "tudo"})[1]["codigo"], "CAMPO_INVALIDO")
+        self.assertEqual(self.pedir("/api/medir", {})[1]["codigo"], "CAMPO_INVALIDO")
+        self.assertEqual(self.pedir("/api/nao-existe", {})[1]["codigo"], "ROTA")
+        self.assertEqual(self.pedir("/api/nao-existe")[0], 404)
+        self.assertEqual(self.pedir("/api/gpu/reservar", bruto=b"[1, 2]"), (400, {"erro": "o corpo deve ser um objeto JSON", "codigo": "JSON_INVALIDO"}))
+        self.assertEqual(self.pedir("/api/gpu/reservar", bruto=b"{isso nao")[1]["codigo"], "JSON_INVALIDO")
+        self.assertEqual(self.pedir("/api/gpu/liberar", {"token": "inventado"})[1]["codigo"], "NAO_ENCONTRADO")
+        self.assertEqual(self.pedir("/api/esquecer", {})[0], 400)                  # rota do painel com campo faltando
+
+    def test_reserva_pela_rota_com_recusa_explicada(self):
+        status, a = self.pedir("/api/gpu/reservar", {"quem": "Studio", "vram_mb": 9000, "prioridade": 5, "segundos": 120})
+        self.assertEqual(status, 200)
+        status, r = self.pedir("/api/gpu/reservar", {"quem": "Outro", "vram_mb": 5000, "descarregar": False})
+        self.assertEqual((status, r["codigo"], r["ok"]), (409, "SEM_VRAM", False))
+        self.assertTrue(110 <= r["tente_em_s"] <= 120)
+        self.assertEqual(r["erro"], r["texto"])
+        self.assertEqual(self.pedir("/api/gpu/renovar", {"token": a["token"], "segundos": 60})[0], 200)
+        self.assertEqual(self.pedir("/api/gpu/liberar", {"token": a["token"]}), (200, {"ok": True}))
+
+    def test_modelos_por_papel_sem_nada_pessoal(self):
+        status, d = self.pedir("/api/modelos")
+        self.assertEqual(status, 200)
+        self.assertEqual([p["papel"] for p in d["papeis"]], ["studio-agente", "studio-visao", "studio-embeddings"])
+        agente = d["papeis"][0]
+        self.assertIsNone(agente["apelido_em_dia"])                                # chat desligado: ninguem serve o papel
+        self.assertEqual(agente["rota"], "/v1/chat/completions")
+        self.assertEqual(d["papeis"][2]["rota"], "/v1/embeddings")
+        for campo in ("id", "quantizacao", "bytes", "licenca", "contexto", "ferramentas", "imagem", "vram_mb", "carregado"):
+            self.assertIn(campo, agente["modelo"])
+        self.assertNotIn("A:\\", json.dumps(d))                                     # nenhum caminho deste disco
+        with mock.patch.object(central, "apelidos", return_value={"studio-agente": "outro-modelo"}):
+            trocado = self.pedir("/api/modelos")[1]["papeis"][0]
+        self.assertEqual((trocado["servindo"], trocado["apelido_em_dia"]), ("outro-modelo", False))
+
+    def test_medir_recusa_com_codigo(self):
+        self.assertEqual(central.medir_papel("inventado", "")[0], 404)
+        with mock.patch.object(central.sabio, "servidor_ok", return_value=False):
+            self.assertEqual(central.medir_papel("studio-agente", "")[1]["codigo"], "SERVICO_DESLIGADO")
+        with mock.patch.object(central, "MODO_JOGO", Path(__file__)):
+            self.assertEqual(central.medir_papel("studio-agente", "")[1]["codigo"], "MODO_JOGO")
+        with mock.patch.object(central.sabio, "servidor_ok", return_value=True), central.TRAVA_PERGUNTA:
+            self.assertEqual(central.medir_papel("studio-agente", "")[1]["codigo"], "OCUPADO")
+
+    def test_so_quem_ligou_desliga_e_papel_vale_para_descarregar(self):
+        with mock.patch.object(central.sabio, "servidor_ok", return_value=True), \
+             mock.patch.dict(central.LIGADO_POR, {"chat": "painel"}, clear=True), \
+             mock.patch.object(central.subprocess, "run") as rodou:
+            r = central.desligar("chat", "Estudio")
+            self.assertEqual(r["codigo"], "NAO_E_SEU")
+            rodou.assert_not_called()
+        with mock.patch.object(central, "modelos_na_memoria", return_value=[{"id": "gemma-4-12b-qat", "estado": "loaded"}]), \
+             mock.patch.object(central.sabio, "http_json", return_value={}) as http:
+            central.descarregar("studio-agente")
+            self.assertEqual(http.call_args[0][1], {"model": "gemma-4-12b-qat"})
+            self.assertIn("fora da memória", central.descarregar("qwen3.5-0.8b")["texto"])
+            self.assertEqual(http.call_count, 1)
+
+    def test_troca_de_modelo_entra_nas_mudancas(self):
+        import contrato
+        registro = Path(_PASTA_DOS_TESTES.name) / "trocas.csv"
+        registro.write_text("data;papel;de;para;acao\n2027-01-05T10:00:00;studio-agente;a;b;trocou\n"
+                            "2027-01-06T10:00:00;rapida;c;d;trocou\n", encoding="utf-8")
+        with mock.patch.object(contrato.papeis, "REGISTRO", registro):
+            m = contrato.mudancas()
+        self.assertIn("studio-agente", m[0]["texto"])                              # a mais nova primeiro
+        self.assertFalse(any("rapida" in x["texto"] for x in m))                    # papel fora do contrato nao entra
+        self.assertEqual(len(contrato.papeis_rev()), 8)
+
+
+class ProvasDeMedir(unittest.TestCase):
+    """As provas em portugues sao conferidas por codigo: o conferidor nao pode aprovar errado nem reprovar certo."""
+
+    def test_conferidores(self):
+        import medir
+        instrucao = {i: c for i, _, c in medir.INSTRUCAO}
+        self.assertTrue(instrucao["numero"]("150"))
+        self.assertFalse(instrucao["numero"]("São 150 segundos."))
+        self.assertTrue(instrucao["maiusculas"]("<think>\n\n</think>\n\nCORTE SECO NA CENA DOIS"))
+        self.assertTrue(instrucao["tres-linhas"]("MP4\nMOV\nWebM"))
+        self.assertFalse(instrucao["tres-linhas"]("1. MP4\n2. MOV\n3. WebM"))
+        self.assertTrue(instrucao["json"]('{"titulo": "Praia ao amanhecer", "duracao_s": 80}'))
+        self.assertFalse(instrucao["json"]('```json\n{"titulo": "Praia ao amanhecer", "duracao_s": 80}\n```'))
+        self.assertTrue(instrucao["frase-curta"]("Fade-out é o escurecimento gradual da imagem até o preto."))
+        self.assertFalse(instrucao["frase-curta"]("É um efeito. Ele escurece a imagem."))
+        self.assertTrue(medir.NAO_SEI("Não sei."))
+        self.assertFalse(medir.NAO_SEI("Não sei, mas talvez uma 50 mm."))
+        self.assertEqual(medir._chamada("ajustar_volume", '{"db": -6, "faixa": "Música"}'),
+                         medir._chamada("ajustar_volume", {"faixa": "musica", "db": -6.0}))
+        self.assertEqual(central._quantizacao("gemma-4-12B-it-qat-UD-Q4_K_XL.gguf"), "UD-Q4_K_XL")
+        self.assertEqual(central._quantizacao("gemma-4-E4B_q4_0-it.gguf"), "Q4_0")
+        self.assertEqual(central._quantizacao("gpt-oss-20b-MXFP4.gguf"), "MXFP4")
+        self.assertIsNone(central._quantizacao("pt_BR-faber-medium.onnx"))
+
+    def test_prova_de_ferramentas_aceita_uma_por_vez(self):
+        import medir
+        def modelo_falso(base, modelo, chave, mensagens, ferramentas=None):
+            pedido = mensagens[1]["content"]
+            feitas = sum(1 for m in mensagens if m["role"] == "tool")
+            esperadas = next(e for _, p, e in medir.PEDIDOS_DE_EDICAO if p == pedido)
+            if feitas >= len(esperadas):
+                return {"content": "Pronto."}
+            nome, args = esperadas[feitas]                                         # uma chamada por rodada
+            return {"content": "", "tool_calls": [{"id": f"c{feitas}", "function": {"name": nome, "arguments": json.dumps(args)}}]}
+        with mock.patch.object(medir, "conversa", side_effect=modelo_falso):
+            falhas, paralelo = medir._prova_de_ferramentas("x", "m", "k")
+        self.assertEqual((falhas, paralelo), ([], False))
 
 
 if __name__ == "__main__":

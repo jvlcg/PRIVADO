@@ -14,7 +14,8 @@
   qualquer site aberto no navegador poderia mandar o PC rodar modelos escondido. O chat do navegador
   pede a chave uma vez (ela vai copiada para a area de transferencia: cole com Ctrl+V).
   Clientes (VS Code/Continue, Cline, Open WebUI, Aider): base URL http://127.0.0.1:8080/v1,
-  chave de API = o texto de catalogo\chave-api.txt, modelo = id do catalogo (ex.: ornith-1.5-35b-a3b).
+  chave de API = o texto de catalogo\chave-api.txt, modelo = id do catalogo (ex.: ornith-1.5-35b-a3b)
+  ou o nome de um papel (ex.: studio-agente, rapida). O Estudio tem uma chave so dele: chave-estudio.ps1.
   -SemChave desliga a chave (nao recomendado). -SemAgente tira as ferramentas do cofre (MCP) do chat.
 #>
 param(
@@ -55,6 +56,12 @@ $memoriaGB = [math]::Round(((Get-CimInstance Win32_ComputerSystem).TotalPhysical
 # Entram os modelos a baixar e os de algum papel (um modelo so em observacao vira titular ao ser trocado); os
 # aposentados (trocados e guardados para apagar) ficam de fora.
 $dosPapeis = Modelos-DosPapeis
+# O nome de cada papel vale como "model" na API (apelido): outros programas pedem "studio-agente" e o servidor
+# entrega o modelo que faz esse papel agora. Depois de trocar o modelo de um papel, feche e ligue o servidor.
+$apelidos = @{}
+foreach ($p in @(Ler-Papeis | Where-Object { $_.motor -eq 'llama.cpp' -and $_.modelo -and $_.id -match '^[a-z0-9-]+$' })) {
+    $apelidos[[string]$p.modelo] = @($apelidos[[string]$p.modelo]) + @([string]$p.id) | Where-Object { $_ }
+}
 $aposentados = @($estado.aposentados)
 foreach ($m in @($cat.modelos | Where-Object { ($_.status -eq 'baixar' -or $dosPapeis -contains $_.id) -and $_.motor -eq 'llama.cpp' })) {
     if (-not ($estado.modelos.Contains($m.id) -and $estado.modelos[$m.id].completo) -or $aposentados -contains $m.id) { continue }
@@ -65,6 +72,7 @@ foreach ($m in @($cat.modelos | Where-Object { ($_.status -eq 'baixar' -or $dosP
     $mtp = $arqs | Where-Object { (Split-Path $_ -Leaf) -match '^mtp-' -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
     $ini.Add("[$($m.id)]")
     $ini.Add("model = $modelo")
+    if ($apelidos.ContainsKey($m.id)) { $ini.Add("alias = $(@($apelidos[$m.id]) -join ',')") }
     # "visao": false no catalogo deixa a parte de imagem de fora: sobra memoria na placa para o texto.
     if ($mmproj -and $m.visao -ne $false) { $ini.Add("mmproj = $mmproj") }
     # Cabeca MTP: preve varios tokens de uma vez (medido: Qwen3.8 27B +76%, Gemma 4 26B +21%).
@@ -122,7 +130,8 @@ if (-not $SemAgente -and $python) {
 }
 if (-not $SemChave) {
     $chaveApi = Chave-Api
-    $argumentos += @('--api-key-file', $ArquivoChave)
+    # A chave principal e, se existir, a do Estudio (chave-estudio.ps1): cada uma numa linha.
+    $argumentos += @('--api-key-file', (Chaves-Servidor))
     Info "Chave:   $chaveApi   (o chat pede uma vez; outros programas: campo API key)"
     if (-not $SemNavegador) { try { Set-Clipboard -Value $chaveApi; Info '         ja copiada: cole com Ctrl+V quando o chat pedir.' } catch {} }
 }

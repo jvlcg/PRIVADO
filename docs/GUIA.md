@@ -468,18 +468,36 @@ A troca é segura em quatro passos:
 
 ### Integração com outros programas (o editor Studio)
 
-**Papéis do Studio** (grupo Studio, em `papeis.json` e na seção Modelos): `studio-agente` (gemma-4-12b-qat), `studio-visao` (gemma-4-12b-qat) e `studio-embeddings` (qwen3-embedding-0.6b). O Studio pede o modelo pelo papel e passa a usar o novo quando você troca.
+O que outro programa pode esperar do cofre está num contrato com número de versão: `docs\CONTRATO.md` (rotas, campos, erros, papéis e prioridades, sem nada pessoal). A Central serve o mesmo conteúdo em `GET /api/contrato` e mostra o número em `GET /api/estado` e `GET /health`. A fonte é `dev\ferramentas\contrato.py`: ao mudar algo para quem usa, suba a `VERSAO`, ponha uma linha em `MUDANCAS` e gere o documento de novo (`contrato.py --md`).
+
+**Papéis do Studio** (grupo Studio, em `papeis.json` e na seção Modelos): `studio-agente` (gemma-4-12b-qat), `studio-visao` (gemma-4-12b-qat) e `studio-embeddings` (qwen3-embedding-0.6b). O nome do papel vale como `model` na porta 8080, e o mesmo vale para os outros papéis (`rapida`, `principal`, `busca`). Depois de trocar o modelo de um papel, feche e ligue o chat: até lá, `GET /api/modelos` mostra `apelido_em_dia: false`.
+
+**Chave do Estúdio:** `chave-estudio.ps1 -Variavel` cria uma chave só dele e grava na variável de usuário `ESTUDIO_COFRE_CHAVE`, sem mostrar na tela. `-Trocar` gera outra; `-Remover` tira o acesso. A chave principal não muda. O servidor de modelos lê as chaves ao ligar.
+
+**Ligar o cofre de fora:** `agendar-cofre.ps1` cria a tarefa do Windows "Cofre", sem horário, que abre a Central sem janela (`schtasks /run /tn Cofre`). Com a Central no ar, `POST /api/ligar` e `POST /api/desligar` cuidam de cada serviço; só quem ligou desliga.
+
+**Para a recomendação de modelos:** `GET /api/modelos` (o modelo de cada papel, com contexto, ferramentas, imagem e memória de vídeo), `GET /api/fichas` (licença, origem, SHA-256, tamanho e medidas de cada modelo baixado) e `POST /api/medir {"papel"}` (medida de segundos: carga, tokens por segundo, memória e Wh).
+
+**Medir um modelo** (`dev\ferramentas\medir.py`, resultado em `catalogo\medidas.json`): `medir.py <modelo> --qualidade` mede na placa e roda três provas em português conferidas por código (seguir instrução, chamar ferramenta, não inventar; 15 itens). `--processador` mede sem a placa e `--limite 4096,6144` mede como numa placa menor. É uma rodada por modelo: serve para comparar um com outro, não como garantia.
 
 **Reserva de GPU** (Central, porta 8070, só deste PC e só com JSON). Quem vai usar a placa pede antes:
 
 | Chamada | Corpo | Resposta |
 | --- | --- | --- |
-| `POST /api/gpu/reservar` | `{"quem", "vram_mb", "prioridade" (0 a 10, padrão 5), "motivo", "segundos" (padrão 600, máximo 7200)}` | `{"ok": true, "token", "expira_em", "descarregados"}`; sem espaço: HTTP 409 com o disponível e as reservas |
+| `POST /api/gpu/reservar` | `{"quem", "vram_mb", "prioridade" (0 a 10, padrão 5), "descarregar" (padrão true), "motivo", "segundos" (padrão 600, máximo 7200)}` | `{"ok": true, "token", "expira_em", "descarregados"}`; recusa: HTTP 409 com `codigo`, o disponível, as reservas e `tente_em_s` |
 | `POST /api/gpu/renovar` | `{"token", "segundos"}` | `{"ok", "expira_em"}` |
 | `POST /api/gpu/liberar` | `{"token"}` | `{"ok"}` |
 | `GET /api/gpu` | | total, em uso, reservado, disponível e as reservas (sem os tokens) |
 
-Disponível = total − 512 MB de folga − o maior entre o que está em uso e a soma das reservas. Se não bastar e a prioridade for 3 ou mais, a Central tira da memória os modelos do servidor de chat (eles voltam sozinhos na próxima pergunta) e tenta de novo. Uma reserva nunca derruba outra. O modo jogo nega todas. Cada reserva vence sozinha: quem esquece de liberar não trava a placa. O próprio cofre usa a reserva ao ligar o ComfyUI (8 GB). As reservas ficam na memória da Central: fechá-la apaga todas.
+Disponível = total − 512 MB de folga − o maior entre o que está em uso e a soma das reservas. A prioridade diz o que a Central pode fazer quando falta espaço:
+
+- **0 a 2, ou `descarregar: false`:** usa só o que está livre.
+- **3 a 7:** tira da memória os modelos parados do chat, o maior primeiro e só os necessários, e o que o ComfyUI parado guarda. Se um modelo estiver respondendo, recusa com `OCUPADO`.
+- **8 a 10:** tira mesmo com um modelo respondendo.
+
+Antes de tirar qualquer coisa, a Central confere se isso resolveria: pedido que não vai caber é negado sem mexer em nada. Uma reserva nunca derruba outra. O modo jogo nega todas. Cada reserva vence sozinha. O ComfyUI só reserva a placa (8 GB) enquanto tem trabalho na fila. As reservas ficam na memória da Central: fechá-la apaga todas. A reserva é um acordo entre programas: o servidor de modelos não a consulta.
+
+**Relatório para o Estúdio:** cada mudança que afeta quem usa o cofre vira um arquivo em `A:\logs\estudio\` (fora do git), no formato combinado com o Estúdio.
 
 **Tool calling medido em 09/12/2026** (`testar-ferramentas.ps1`, uma pergunta com duas ferramentas; registro em `A:\logs\teste-ferramentas.csv`): o gemma-4-12b-qat chamou as duas na mesma resposta, com argumentos válidos (2,8 s); o gpt-oss-20b chama uma por vez e acertou a segunda na rodada seguinte, depois de receber o resultado da primeira (2,2 s + 2,0 s). Para outros modelos: `testar-ferramentas.ps1 -Modelo <id>`.
 

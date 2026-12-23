@@ -327,6 +327,26 @@ function Chave-Api {
     return (Get-Content -LiteralPath $ArquivoChave -TotalCount 1).Trim()
 }
 
+# Chave so do Estudio (o editor de video): separada da principal, para poder ser trocada sem afetar o resto.
+# Quem cria e troca e o chave-estudio.ps1. O servidor de modelos aceita as duas: o arquivo abaixo junta as
+# chaves que existem (uma por linha) e e refeito cada vez que o servidor liga.
+$ArquivoChaveEstudio   = Join-Path $PastaCatalogo 'chave-estudio.txt'
+$ArquivoChavesServidor = Join-Path $PastaCatalogo 'chaves-servidor.txt'
+function Nova-Chave([string]$prefixo) {
+    $bytes = New-Object byte[] 18
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    return $prefixo + ([Convert]::ToBase64String($bytes) -replace '[+/=]', '')
+}
+function Chaves-Servidor {
+    $linhas = @('# Gerado por iniciar-servidor.ps1. Nao edite: mude chave-api.txt ou rode chave-estudio.ps1.', (Chave-Api))
+    if (Test-Path -LiteralPath $ArquivoChaveEstudio) {
+        $estudio = (Get-Content -LiteralPath $ArquivoChaveEstudio -TotalCount 1).Trim()
+        if ($estudio) { $linhas += $estudio }
+    }
+    [IO.File]::WriteAllLines($ArquivoChavesServidor, $linhas, (New-Object Text.UTF8Encoding $false))
+    return $ArquivoChavesServidor
+}
+
 # Energia: tarifa e estimativas da secao "energia" do catalogo. O menu, a Central e os scripts mostram
 # quanto cada tarefa gasta (Wh) e quanto custa na tarifa da conta de luz.
 function Energia-Catalogo {

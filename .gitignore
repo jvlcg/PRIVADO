@@ -23,6 +23,8 @@
 /catalogo/llama-presets.ini
 /catalogo/mcp-servidores.json
 /catalogo/chave-api.txt
+/catalogo/chave-estudio.txt
+/catalogo/chaves-servidor.txt
 /catalogo/modo-jogo.txt
 /dev/datasets/
 /dev/modelos-proprios/
@@ -31,6 +33,8 @@
 /dev/comfyui/
 /dev/conselho/
 /dev/historico/
+# Inventario do PC e do projeto, feito para o Estudio: fica so neste disco.
+/docs/INVENTARIO.md
 /dev/lora/*/
 /linux/*
 !/linux/configurar-ubuntu.sh

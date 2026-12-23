@@ -1,0 +1,327 @@
+{
+ "formato": 1,
+ "nota": "Medidas feitas por dev\\ferramentas\\medir.py nesta máquina. Uma rodada cada: use para comparar, não como garantia.",
+ "motor": "llama.cpp b12138",
+ "maquina": {
+  "processador": "AMD Ryzen 9 7900X 12-Core Processor",
+  "placa": "NVIDIA GeForce RTX 4070, 12282 MiB",
+  "ram_gb": 63
+ },
+ "modelos": {
+  "qwen3-embedding-0.6b": {
+   "placa": {
+    "carga_s": 0.8,
+    "dimensao": 1024,
+    "trechos_s": 186,
+    "tokens_do_lote": 3648,
+    "vram_mb": 1703,
+    "segundos": 0.17,
+    "watts": 126,
+    "wh_do_lote": 0.006,
+    "quando": "2026-12-23"
+   },
+   "busca": {
+    "acertos": 9,
+    "total": 12,
+    "mrr": 0.875,
+    "quando": "2026-12-23"
+   },
+   "processador": {
+    "carga_s": 1.6,
+    "dimensao": 1024,
+    "trechos_s": 6,
+    "tokens_do_lote": 3648,
+    "vram_mb": 0,
+    "segundos": 4.93,
+    "watts": 198,
+    "wh_do_lote": 0.2711,
+    "ram_pico_mb": 1649,
+    "quando": "2026-12-23"
+   }
+  },
+  "gemma-4-12b-qat": {
+   "placa": {
+    "carga_s": 4.8,
+    "lidos": 608,
+    "leitura_tok_s": 2252.6,
+    "gerados": 128,
+    "geracao_tok_s": 125.4,
+    "vram_mb": 8749,
+    "contexto": 32768,
+    "segundos": 1.3,
+    "watts": 230,
+    "wh_por_pergunta": 0.0831,
+    "quando": "2026-12-23"
+   },
+   "qualidade": {
+    "instrucao": {
+     "acertos": 4,
+     "total": 5
+    },
+    "nao_inventar": {
+     "acertos": 5,
+     "total": 5
+    },
+    "ferramentas": {
+     "acertos": 4,
+     "total": 5,
+     "paralelo": true
+    },
+    "acertos": 13,
+    "total": 15,
+    "falhas": [
+     "instrucao:frase-curta",
+     "ferramentas:falta-o-texto"
+    ],
+    "quando": "2026-12-23"
+   },
+   "processador": {
+    "carga_s": 7.7,
+    "lidos": 608,
+    "leitura_tok_s": 56.7,
+    "gerados": 128,
+    "geracao_tok_s": 7.7,
+    "vram_mb": 0,
+    "contexto": 8192,
+    "segundos": 27.16,
+    "watts": 206,
+    "wh_por_pergunta": 1.5542,
+    "ram_pico_mb": 15033,
+    "quando": "2026-12-23"
+   },
+   "limite_vram": {
+    "6144": {
+     "carga_s": 5.4,
+     "lidos": 608,
+     "leitura_tok_s": 657.6,
+     "gerados": 128,
+     "geracao_tok_s": 12.4,
+     "vram_mb": 4704,
+     "contexto": 8192,
+     "segundos": 11.21,
+     "watts": 235,
+     "wh_por_pergunta": 0.732,
+     "ram_pico_mb": 7960,
+     "quando": "2026-12-23"
+    },
+    "8192": {
+     "carga_s": 5.5,
+     "lidos": 608,
+     "leitura_tok_s": 1177.5,
+     "gerados": 128,
+     "geracao_tok_s": 25.2,
+     "vram_mb": 6722,
+     "contexto": 8192,
+     "segundos": 5.57,
+     "watts": 269,
+     "wh_por_pergunta": 0.416,
+     "ram_pico_mb": 7535,
+     "quando": "2026-12-23"
+    }
+   }
+  },
+  "gemma-4-e4b": {
+   "placa": {
+    "carga_s": 5.7,
+    "lidos": 608,
+    "leitura_tok_s": 3159.2,
+    "gerados": 128,
+    "geracao_tok_s": 99.7,
+    "vram_mb": 4666,
+    "contexto": 32768,
+    "segundos": 1.5,
+    "watts": 201,
+    "wh_por_pergunta": 0.0836,
+    "quando": "2026-12-23"
+   },
+   "qualidade": {
+    "instrucao": {
+     "acertos": 5,
+     "total": 5
+    },
+    "nao_inventar": {
+     "acertos": 5,
+     "total": 5
+    },
+    "ferramentas": {
+     "acertos": 5,
+     "total": 5,
+     "paralelo": true
+    },
+    "acertos": 15,
+    "total": 15,
+    "falhas": [],
+    "quando": "2026-12-23"
+   },
+   "processador": {
+    "carga_s": 2.9,
+    "lidos": 608,
+    "leitura_tok_s": 144.8,
+    "gerados": 128,
+    "geracao_tok_s": 17.6,
+    "vram_mb": 0,
+    "contexto": 8192,
+    "segundos": 11.48,
+    "watts": 204,
+    "wh_por_pergunta": 0.6505,
+    "ram_pico_mb": 5510,
+    "quando": "2026-12-23"
+   },
+   "limite_vram": {
+    "4096": {
+     "carga_s": 5.4,
+     "lidos": 608,
+     "leitura_tok_s": 1860.0,
+     "gerados": 128,
+     "geracao_tok_s": 53.8,
+     "vram_mb": 2730,
+     "contexto": 8192,
+     "segundos": 2.69,
+     "watts": 276,
+     "wh_por_pergunta": 0.2063,
+     "ram_pico_mb": 3460,
+     "quando": "2026-12-23"
+    },
+    "6144": {
+     "carga_s": 2.1,
+     "lidos": 608,
+     "leitura_tok_s": 3394.3,
+     "gerados": 128,
+     "geracao_tok_s": 112.4,
+     "vram_mb": 3274,
+     "contexto": 8192,
+     "segundos": 1.31,
+     "watts": 189,
+     "wh_por_pergunta": 0.0689,
+     "ram_pico_mb": 3415,
+     "quando": "2026-12-23"
+    }
+   }
+  },
+  "qwen3.5-0.8b": {
+   "placa": {
+    "carga_s": 1.2,
+    "lidos": 578,
+    "leitura_tok_s": 11116.9,
+    "gerados": 72,
+    "geracao_tok_s": 358.0,
+    "vram_mb": 963,
+    "contexto": 16384,
+    "segundos": 0.27,
+    "watts": 140,
+    "wh_por_pergunta": 0.0103,
+    "quando": "2026-12-23"
+   },
+   "qualidade": {
+    "instrucao": {
+     "acertos": 1,
+     "total": 5
+    },
+    "nao_inventar": {
+     "acertos": 5,
+     "total": 5
+    },
+    "ferramentas": {
+     "acertos": 2,
+     "total": 5,
+     "paralelo": true
+    },
+    "acertos": 8,
+    "total": 15,
+    "falhas": [
+     "instrucao:numero",
+     "instrucao:maiusculas",
+     "instrucao:json",
+     "instrucao:frase-curta",
+     "ferramentas:tres-de-uma-vez",
+     "ferramentas:duas",
+     "ferramentas:falta-o-texto"
+    ],
+    "quando": "2026-12-23"
+   },
+   "processador": {
+    "carga_s": 1.3,
+    "lidos": 578,
+    "leitura_tok_s": 895.8,
+    "gerados": 38,
+    "geracao_tok_s": 69.1,
+    "vram_mb": 0,
+    "contexto": 8192,
+    "segundos": 1.2,
+    "watts": 200,
+    "wh_por_pergunta": 0.0668,
+    "ram_pico_mb": 1238,
+    "quando": "2026-12-23"
+   }
+  },
+  "gpt-oss-20b": {
+   "placa": {
+    "carga_s": 14.8,
+    "lidos": 656,
+    "leitura_tok_s": 1510.0,
+    "gerados": 128,
+    "geracao_tok_s": 86.1,
+    "vram_mb": 10175,
+    "contexto": 32768,
+    "segundos": 1.93,
+    "watts": 263,
+    "wh_por_pergunta": 0.1412,
+    "quando": "2026-12-23"
+   },
+   "qualidade": {
+    "instrucao": {
+     "acertos": 5,
+     "total": 5
+    },
+    "nao_inventar": {
+     "acertos": 5,
+     "total": 5
+    },
+    "ferramentas": {
+     "acertos": 5,
+     "total": 5,
+     "paralelo": false
+    },
+    "acertos": 15,
+    "total": 15,
+    "falhas": [],
+    "quando": "2026-12-23"
+   }
+  },
+  "gemma-4-26b-a4b-qat": {
+   "placa": {
+    "carga_s": 10.1,
+    "lidos": 608,
+    "leitura_tok_s": 357.6,
+    "gerados": 128,
+    "geracao_tok_s": 65.4,
+    "vram_mb": 10684,
+    "contexto": 32768,
+    "segundos": 3.67,
+    "watts": 193,
+    "wh_por_pergunta": 0.197,
+    "quando": "2026-12-23",
+    "nota": "Segunda rodada. A primeira, logo depois de outro modelo sair da placa, deu 70 lendo e 38 gerando: este modelo usa placa e RAM e varia muito."
+   },
+   "qualidade": {
+    "instrucao": {
+     "acertos": 5,
+     "total": 5
+    },
+    "nao_inventar": {
+     "acertos": 5,
+     "total": 5
+    },
+    "ferramentas": {
+     "acertos": 5,
+     "total": 5,
+     "paralelo": true
+    },
+    "acertos": 15,
+    "total": 15,
+    "falhas": [],
+    "quando": "2026-12-23"
+   }
+  }
+ }
+}

@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import json
+import math
 import os
 import re
 import secrets
@@ -36,6 +37,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sabio  # noqa: E402  (HTTP com a chave de acesso e a checagem de origem)
 import tarefas  # noqa: E402  (que ferramenta usar e o historico de respostas)
 import papeis  # noqa: E402  (quem faz o que: o modelo de cada papel)
+import contrato  # noqa: E402  (o que os outros programas podem esperar da Central: rotas, erros e versao)
+import medir  # noqa: E402  (medida rapida de um modelo e as medidas guardadas)
 
 RAIZ = Path(__file__).resolve().parents[2]
 SCRIPTS = RAIZ / "scripts"
@@ -56,6 +59,7 @@ AGORA = threading.Event()  # "Responder agora": a pergunta em andamento responde
 # e uma resposta cortada nao pode ficar guardada como completa.
 PEDIU_AGORA = threading.Event()
 LIGANDO: dict[str, float] = {}  # servico -> quando foi pedido; evita abrir duas janelas do mesmo
+LIGADO_POR: dict[str, str] = {}  # servico -> quem pediu para ligar; so esse desliga pelo /api/desligar (sem forcar)
 ESPERA_LIGAR = 300  # depois disso o painel avisa que o servico nao ligou
 _placa = {"quando": 0.0, "dados": None}
 HISTORICO = tarefas.Historico()
@@ -180,6 +184,9 @@ def estado() -> dict:
     pc_w = consumo_pc(p["watts"] if p else None, carga_cpu())
     e = energia()
     return {
+        "contrato": contrato.VERSAO,
+        "contrato_mudancas": contrato.mudancas(8),
+        "papeis_rev": contrato.papeis_rev(),
         "servicos": ligados,
         "ligando": sorted(n for n, t in LIGANDO.items() if agora - t < ESPERA_LIGAR),
         "falhou": sorted(n for n, t in LIGANDO.items() if agora - t >= ESPERA_LIGAR),
@@ -474,18 +481,16 @@ def painel_energia() -> dict:
             "pc_parado_w": pc_parado, "pc_parado_dia": texto_custo(pc_parado * 24), "pc_parado_mes": texto_custo(pc_parado * 24 * 30)}
 
 
-def ligar(nome: str) -> dict:
+def ligar(nome: str, quem: str = "") -> dict:
     s = SERVICOS[nome]
     if MODO_JOGO.exists():
-        return {"ok": False, "texto": "modo jogo ligado: saia dele para ligar as IAs"}
+        return {"ok": False, "codigo": "MODO_JOGO", "texto": "modo jogo ligado: saia dele para ligar as IAs"}
     if sabio.servidor_ok(s["teste"]):
         return {"ok": True, "texto": "ja estava ligado"}
     if time.time() - LIGANDO.get(nome, 0) < ESPERA_LIGAR:
         return {"ok": True, "texto": "ja esta ligando"}
-    if nome == "comfyui":  # o que mais pesa na placa: reserva antes (e respeita o que o Studio reservou)
-        r = gpu_reservar("Cofre: ComfyUI", 8192, 5, "imagem, vídeo, música e 3D", RESERVA_MAX_S)
-        if not r["ok"]:
-            return {"ok": False, "texto": f"placa de vídeo ocupada: {r['texto']}"}
+    # O ComfyUI parado nao pesa na placa: a reserva dele entra quando ha trabalho na fila (_vigiar_comfyui).
+    LIGADO_POR[nome] = quem or "painel"
     # Janela propria e minimizada, como no menu: fechar a Central nao derruba o servico.
     info = subprocess.STARTUPINFO()
     info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -496,12 +501,34 @@ def ligar(nome: str) -> dict:
     return {"ok": True, "texto": "ligando"}
 
 
+def desligar(nome: str, quem: str = "", forcar: bool = False) -> dict:
+    """Fecha um servico so (parar-tudo.ps1 -Porta). Quem nao ligou nao desliga, a menos que force."""
+    s = SERVICOS[nome]
+    if not sabio.servidor_ok(s["teste"]):
+        LIGANDO.pop(nome, None)
+        LIGADO_POR.pop(nome, None)
+        return {"ok": True, "texto": "ja estava desligado"}
+    dono = LIGADO_POR.get(nome)
+    if not forcar and dono != (quem or "painel"):
+        return {"ok": False, "codigo": "NAO_E_SEU",
+                "texto": f"{s['nome']} foi ligado por outro ({dono or 'fora da Central'}): só quem ligou desliga."}
+    porta = urllib.parse.urlparse(s["teste"]).port
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPTS / "parar-tudo.ps1"),
+                        "-Porta", str(porta)], capture_output=True, text=True, timeout=90, creationflags=subprocess.CREATE_NO_WINDOW)
+    LIGANDO.pop(nome, None)
+    LIGADO_POR.pop(nome, None)
+    _placa["quando"] = 0.0
+    fechou = not sabio.servidor_ok(s["teste"])
+    return {"ok": fechou, "texto": f"{s['nome']} desligado" if fechou else (r.stdout or r.stderr).strip()[-300:]}
+
+
 def parar_tudo() -> dict:
     # A Central continua aberta (ela e o uv que a iniciou ficam de fora).
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPTS / "parar-tudo.ps1"),
                         "-Manter", f"{os.getpid()},{os.getppid()}"],
                        capture_output=True, text=True, timeout=90, creationflags=subprocess.CREATE_NO_WINDOW)
     LIGANDO.clear()
+    LIGADO_POR.clear()
     _placa["quando"] = 0.0
     return {"ok": r.returncode == 0, "texto": (r.stdout or r.stderr).strip()[-600:]}
 
@@ -583,22 +610,153 @@ def vigia(ligar_vigia: bool) -> dict:
 
 
 def descarregar(modelo: str) -> dict:
+    """Tira um modelo da memoria. Aceita o id do modelo ou o nome de um papel."""
+    if modelo in {p["id"] for p in papeis.ler()}:
+        modelo = papeis.modelo(modelo)
+    if modelo not in {m["id"] for m in modelos_na_memoria()}:
+        return {"ok": True, "texto": f"{modelo} já estava fora da memória"}
     sabio.http_json(f"{sabio.LLM}/models/unload", {"model": modelo}, timeout=120)
     _placa["quando"] = 0.0
     return {"ok": True, "texto": f"{modelo} descarregado"}
 
 
+# ---------- Modelos para outros programas (contrato) ----------
+LICENCAS_LIVRES = {"apache-2.0": "sim, com o texto da licença e os avisos", "mit": "sim, com o aviso de copyright"}
+
+
+def apelidos() -> dict[str, str] | None:
+    """Nome de papel -> id do modelo que responde por ele no servidor de modelos agora. None com o chat desligado."""
+    try:
+        dados = sabio.http_json(f"{sabio.LLM}/models", timeout=5).get("data", [])
+    except Exception:
+        return None
+    return {a: m["id"] for m in dados for a in m.get("aliases") or []}
+
+
+def _quantizacao(arquivo: str) -> str | None:
+    achado = re.search(r"(?:^|[-_.])((?:UD-)?(?:I?Q\d+(?:_[A-Z0-9]+)*|MXFP4|B?F16))(?=[-_.]|$)", arquivo, re.I)
+    return achado.group(1).upper() if achado else None
+
+
+def _arquivos(ident: str, estado_modelos: dict) -> dict:
+    return ((estado_modelos.get(ident) or {}).get("arquivos") or {}) if isinstance(estado_modelos.get(ident), dict) else {}
+
+
+def _principal(arquivos: dict) -> str:
+    nomes = [Path(a).name for a in arquivos]
+    return next((n for n in nomes if not n.startswith(("mmproj", "mtp-"))), nomes[0] if nomes else "")
+
+
+def _capacidades(ident: str, cat: dict, est: dict, med: dict, na_memoria: set[str]) -> dict:
+    m, arqs, md = cat.get(ident) or {}, _arquivos(ident, est), med.get(ident) or {}
+    de_busca = m.get("tipo") in ("embeddings", "reranker")
+    prova = (md.get("qualidade") or {}).get("ferramentas") or {}
+    principal = _principal(arqs)
+    return {
+        "id": ident, "nome": m.get("nome") or ident, "parametros": m.get("parametros"), "quantizacao": _quantizacao(principal),
+        "formato": principal.rsplit(".", 1)[-1] if "." in principal else None,
+        "bytes": sum(int(a.get("tamanho") or 0) for a in arqs.values()) or None, "licenca": m.get("licenca"),
+        "contexto": m.get("contexto"),
+        # Ferramentas: o resultado da prova de medir.py (5 pedidos de edicao); None = ainda nao medido.
+        "ferramentas": False if de_busca else (prova["acertos"] >= prova["total"] - 1 if prova else None),
+        "ferramentas_em_paralelo": None if de_busca or not prova else bool(prova.get("paralelo")),
+        "imagem": m.get("visao") is not False and any(Path(a).name.startswith("mmproj") for a in arqs),
+        "dimensao": (md.get("placa") or {}).get("dimensao"),
+        "vram_mb": (md.get("placa") or {}).get("vram_mb"), "medido_em": (md.get("placa") or {}).get("quando"),
+        "carregado": ident in na_memoria,
+    }
+
+
+def modelos_do_contrato(todos: bool = False) -> dict:
+    """O que ha por tras de cada papel, sem nada pessoal: GET /api/modelos."""
+    cat, est = papeis.catalogo(), papeis._json(papeis.ESTADO).get("modelos") or {}
+    med = medir.ler_medidas().get("modelos") or {}
+    servindo = apelidos()
+    na_memoria = {m["id"] for m in modelos_na_memoria()} if servindo is not None else set()
+    saida = []
+    for p in contrato.papeis_do_contrato(todos):
+        ident = str(p.get("modelo") or papeis.PADRAO.get(p["id"], ""))
+        if todos and p.get("motor") != "llama.cpp":
+            continue
+        atual = (servindo or {}).get(p["id"])
+        saida.append({"papel": p["id"], "uso": p.get("uso") or "", "trocado_em": p.get("trocado_em") or "",
+                      "rota": contrato.ROTA_DO_PAPEL.get((cat.get(ident) or {}).get("tipo"), "/v1/chat/completions"),
+                      "modelo": _capacidades(ident, cat, est, med, na_memoria),
+                      "servindo": atual, "apelido_em_dia": None if servindo is None else atual == ident})
+    return {"contrato": contrato.VERSAO, "papeis_rev": contrato.papeis_rev(), "chat_ligado": servindo is not None, "papeis": saida}
+
+
+def fichas() -> dict:
+    """A ficha de cada modelo baixado: licenca, origem, SHA-256, tamanho e as medidas. GET /api/fichas."""
+    cat, estado_cofre = papeis.catalogo(), papeis._json(papeis.ESTADO)
+    est, med = estado_cofre.get("modelos") or {}, medir.ler_medidas()
+    usados: dict[str, list[str]] = {}
+    for p in papeis.ler():
+        usados.setdefault(str(p.get("modelo")), []).append(p["id"])
+    lista = []
+    for ident in sorted(papeis.baixados()):
+        m, arqs = cat.get(ident) or {}, _arquivos(ident, est)
+        if not m:
+            continue
+        revisao = (est.get(ident) or {}).get("repo_sha") or "main"
+        lista.append({
+            "id": ident, "nome": m.get("nome"), "tipo": m.get("tipo"), "parametros": m.get("parametros"), "motor": m.get("motor"),
+            "papeis": usados.get(ident, []), "contexto": m.get("contexto"), "licenca": m.get("licenca"),
+            "redistribuir": LICENCAS_LIVRES.get(str(m.get("licenca")), "não assumir: termos próprios, leia a licença"),
+            "origem": f"https://huggingface.co/{m.get('origem')}", "repositorio": f"https://huggingface.co/{m.get('repo')}",
+            "revisao": revisao, "bytes": sum(int(a.get("tamanho") or 0) for a in arqs.values()),
+            "arquivos": [{"caminho": n, "bytes": a.get("tamanho"), "sha256": a.get("sha256"), "quantizacao": _quantizacao(Path(n).name),
+                          "url": f"https://huggingface.co/{m.get('repo')}/resolve/{revisao}/{n}"} for n, a in arqs.items()],
+            "medidas": (med.get("modelos") or {}).get(ident),
+        })
+    return {"contrato": contrato.VERSAO, "maquina": med.get("maquina"), "motor": med.get("motor"),
+            "aviso": "A leitura das licenças não é parecer jurídico. Medidas: uma rodada cada.", "modelos": lista}
+
+
+def medir_papel(papel: str, modelo: str) -> tuple[int, dict]:
+    """Medida de menos de um minuto pelo servidor de modelos ja ligado: POST /api/medir. Devolve (status, corpo)."""
+    if papel:
+        if papel not in {p["id"] for p in papeis.ler()}:
+            return 404, {"erro": f"papel desconhecido: {papel}", "codigo": "NAO_ENCONTRADO"}
+        modelo = papeis.modelo(papel)
+    m = papeis.catalogo().get(modelo)
+    if not m or modelo not in papeis.baixados():
+        return 404, {"erro": f"modelo desconhecido ou não baixado: {modelo}", "codigo": "NAO_ENCONTRADO"}
+    if m.get("motor") != "llama.cpp":
+        return 400, {"erro": f"{modelo} não roda no servidor de modelos (motor {m.get('motor')})", "codigo": "CAMPO_INVALIDO"}
+    if MODO_JOGO.exists():
+        return 409, {"erro": "Modo jogo ligado: a placa está reservada para o jogo.", "codigo": "MODO_JOGO"}
+    if not sabio.servidor_ok(SERVICOS["chat"]["teste"]):
+        return 409, {"erro": "O servidor de modelos está desligado: ligue com /api/ligar {servico: chat}.", "codigo": "SERVICO_DESLIGADO"}
+    if not TRAVA_PERGUNTA.acquire(blocking=False):
+        return 409, {"erro": "Outra pergunta ou medida está em andamento.", "codigo": "OCUPADO", "tente_em_s": 30}
+    try:
+        r = medir.rapida(modelo, m.get("tipo"))
+    finally:
+        TRAVA_PERGUNTA.release()
+        _placa["quando"] = 0.0
+    if r.get("watts"):
+        sabio.registrar_gasto("medir", r["segundos"], r["watts"])
+    return 200, {"papel": papel or None} | r
+
+
 # ---------- Reserva de GPU (Cofre e Studio) ----------
-# Quem vai usar a placa pede antes: POST /api/gpu/reservar {quem, vram_mb, prioridade, motivo, segundos?}. Se a VRAM
-# disponivel nao bastar e a prioridade for de "pode tirar" (>= PRIORIDADE_DESCARREGA), a Central tira da memoria os
-# modelos do llama-server (eles voltam sozinhos na proxima pergunta) e tenta de novo. Uma reserva nunca derruba outra.
-# O modo jogo nega todas. Cada reserva vence sozinha (padrao 10 min, maximo 2 h): quem esquece de liberar nao trava a
-# placa. Disponivel = total - folga - max(em uso, soma das reservas): quem reservou e ja carregou nao conta duas vezes.
+# Quem vai usar a placa pede antes: POST /api/gpu/reservar {quem, vram_mb, prioridade, descarregar?, motivo, segundos?}.
+# Disponivel = total - folga - max(em uso, soma das reservas): quem reservou e ja carregou nao conta duas vezes.
+# Prioridade (a escala esta no contrato.py): 0 a 2 so usa o que esta livre; 3 a 7 pode tirar da memoria os modelos
+# parados do llama-server e o que o ComfyUI parado guarda (voltam sozinhos no proximo uso), mas espera se um modelo
+# estiver respondendo; 8 a 10 tira mesmo assim. "descarregar": false vale como 0 a 2. Antes de tirar qualquer coisa a
+# Central confere se tirar resolveria: pedido que nao vai caber e negado sem mexer em nada. Uma reserva nunca derruba
+# outra. O modo jogo nega todas. Cada reserva vence sozinha (padrao 10 min, maximo 2 h).
 RESERVAS: dict[str, dict] = {}
 TRAVA_RESERVAS = threading.Lock()
 RESERVA_PADRAO_S, RESERVA_MAX_S = 600, 7200
 FOLGA_VRAM_MB = 512
 PRIORIDADE_DESCARREGA = 3  # 0 a 10; abaixo disso a reserva so usa o que ja esta livre
+PRIORIDADE_URGENTE = 8     # daqui para cima descarrega mesmo com um modelo respondendo
+COMFYUI = "http://127.0.0.1:8188"
+RESERVA_COMFYUI_MB = 8192
+_comfyui = {"token": ""}   # a reserva que a Central mantem enquanto o ComfyUI tem trabalho na fila
 
 
 def _reservas_vivas() -> list[dict]:
@@ -609,7 +767,9 @@ def _reservas_vivas() -> list[dict]:
 
 
 def _publica(r: dict) -> dict:
-    return {k: r[k] for k in ("quem", "vram_mb", "prioridade", "motivo")} | {"expira_em": datetime.fromtimestamp(r["expira"]).isoformat(timespec="seconds")}
+    # Hora local com o fuso (ex.: 2026-12-23T01:10:00-03:00): quem le de outro programa nao precisa adivinhar.
+    return {k: r[k] for k in ("quem", "vram_mb", "prioridade", "motivo")} | {
+        "expira_em": datetime.fromtimestamp(r["expira"]).astimezone().isoformat(timespec="seconds")}
 
 
 def gpu_estado(fresco: bool = True) -> dict:
@@ -627,36 +787,152 @@ def gpu_estado(fresco: bool = True) -> dict:
             "reservas": [_publica(r) for r in vivas]}
 
 
-def gpu_reservar(quem: str, vram_mb: int, prioridade: int = 5, motivo: str = "", segundos: int = RESERVA_PADRAO_S) -> dict:
+def _ocupado() -> bool:
+    """Algum modelo do chat esta respondendo agora? (a Central numa pergunta, ou um slot do llama-server em uso)"""
+    if TRAVA_PERGUNTA.locked():
+        return True
+    for m in modelos_na_memoria():  # so os ja carregados: perguntar por um modelo fora da memoria o carregaria
+        try:
+            slots = sabio.http_json(f"{sabio.LLM}/slots?model={urllib.parse.quote(m['id'])}", timeout=5)
+            if any(s.get("is_processing") for s in slots if isinstance(s, dict)):
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def _liberavel_mb(modelos: list[dict]) -> int:
+    """Teto do que tirar estes modelos da memoria devolveria: o medido (catalogo\\medidas.json) com folga, ou o
+    tamanho do arquivo com folga maior. De proposito generoso: so serve para nao descarregar a toa."""
+    cat, med = papeis.catalogo(), medir.ler_medidas().get("modelos") or {}
+    total = 0
+    for m in modelos:
+        medido = ((med.get(m["id"]) or {}).get("placa") or {}).get("vram_mb")
+        total += int(medido * 1.15) if medido else int(float((cat.get(m["id"]) or {}).get("tamanho_gb") or 4) * 1024 * 1.4)
+    return total
+
+
+def comfyui_fila() -> int | None:
+    """Trabalhos rodando ou esperando no ComfyUI; None com ele desligado."""
+    try:
+        f = sabio.http_json(f"{COMFYUI}/queue", timeout=3)
+        return len(f.get("queue_running") or []) + len(f.get("queue_pending") or [])
+    except Exception:
+        return None
+
+
+def comfyui_guardado_mb() -> int:
+    """Memoria de video que o ComfyUI segura (modelos que ficaram carregados depois de gerar)."""
+    try:
+        d = (sabio.http_json(f"{COMFYUI}/system_stats", timeout=3).get("devices") or [{}])[0]
+        return int((d.get("torch_vram_total") or 0) / 2**20)
+    except Exception:
+        return 0
+
+
+def comfyui_liberar() -> bool:
+    try:
+        sabio.http_json(f"{COMFYUI}/free", {"unload_models": True, "free_memory": True}, timeout=30)
+    except ValueError:
+        pass  # o ComfyUI responde sem corpo JSON: o pedido foi aceito
+    except Exception:
+        return False
+    _placa["quando"] = 0.0
+    return True
+
+
+def _tente_em_s(vram_mb: int, total_mb: int) -> int | None:
+    """Segundos ate vencerem reservas bastantes para o pedido caber; None quando nao sao as reservas que seguram."""
+    agora = time.time()
+    with TRAVA_RESERVAS:
+        vivas = sorted(_reservas_vivas(), key=lambda r: r["expira"])
+    resto = sum(r["vram_mb"] for r in vivas)
+    if total_mb - FOLGA_VRAM_MB - resto >= vram_mb:
+        return None
+    for r in vivas:
+        resto -= r["vram_mb"]
+        if total_mb - FOLGA_VRAM_MB - resto >= vram_mb:
+            return max(1, math.ceil(r["expira"] - agora))
+    return None
+
+
+def _esperar_memoria(vram_mb: int) -> dict:
+    e = gpu_estado()
+    for _ in range(12):  # a placa demora um pouco para devolver a memoria
+        if e["disponivel_mb"] >= vram_mb:
+            break
+        time.sleep(0.5)
+        e = gpu_estado()
+    return e
+
+
+def gpu_reservar(quem: str, vram_mb: int, prioridade: int = 5, motivo: str = "", segundos: int = RESERVA_PADRAO_S,
+                 pode_descarregar: bool = True) -> dict:
     if MODO_JOGO.exists():
-        return {"ok": False, "texto": "Modo jogo ligado: a placa está reservada para o jogo."}
+        return {"ok": False, "codigo": "MODO_JOGO", "texto": "Modo jogo ligado: a placa está reservada para o jogo."}
     e = gpu_estado()
     if not e["placa"]:
-        return {"ok": False, "texto": "Não deu para ler a placa de vídeo (nvidia-smi)."}
+        return {"ok": False, "codigo": "SEM_VRAM", "texto": "Não deu para ler a placa de vídeo (nvidia-smi)."}
+
+    def recusa(codigo: str, texto: str, feitos: list[str], tente: int | None) -> dict:
+        return {"ok": False, "codigo": codigo, "texto": texto, "disponivel_mb": e["disponivel_mb"], "reservas": e["reservas"],
+                "descarregados": feitos, "tente_em_s": tente}
+
     if vram_mb > e["total_mb"] - FOLGA_VRAM_MB:
-        return {"ok": False, "texto": f"Pedido maior que a placa ({e['total_mb']} MB).", "disponivel_mb": e["disponivel_mb"]}
-    descarregados = []
-    if e["disponivel_mb"] < vram_mb and prioridade >= PRIORIDADE_DESCARREGA:
-        for m in modelos_na_memoria():  # tira os modelos do llama-server; voltam sozinhos na proxima pergunta
-            try:
-                descarregar(m["id"])
-                descarregados.append(m["id"])
-            except Exception:
-                pass
-        for _ in range(20):  # a placa demora um pouco para devolver a memoria
-            e = gpu_estado()
-            if e["disponivel_mb"] >= vram_mb or not descarregados:
-                break
-            time.sleep(0.5)
+        return recusa("SEM_VRAM", f"Pedido maior que a placa ({e['total_mb']} MB).", [], None)
+    descarregados: list[str] = []
+    if e["disponivel_mb"] < vram_mb and pode_descarregar and prioridade >= PRIORIDADE_DESCARREGA:
+        modelos = modelos_na_memoria()
+        guardado = comfyui_guardado_mb() if comfyui_fila() == 0 else 0  # so o ComfyUI parado cede o que guarda
+        teto = e["total_mb"] - FOLGA_VRAM_MB - max(e["usada_mb"] - _liberavel_mb(modelos) - guardado, e["reservado_mb"])
+        if teto >= vram_mb:  # so mexe no que esta na memoria quando isso resolve
+            if prioridade < PRIORIDADE_URGENTE and modelos and _ocupado():
+                return recusa("OCUPADO", "Um modelo está respondendo agora: tente de novo em instantes.", [], 30)
+            tamanho = lambda m: _liberavel_mb([m])  # noqa: E731
+            for m in sorted(modelos, key=tamanho, reverse=True):  # o maior primeiro: quase sempre basta um
+                try:
+                    descarregar(m["id"])
+                    descarregados.append(m["id"])
+                except Exception:
+                    continue
+                e = _esperar_memoria(vram_mb)
+                if e["disponivel_mb"] >= vram_mb:
+                    break
+            if e["disponivel_mb"] < vram_mb and guardado > 256 and comfyui_liberar():
+                descarregados.append("comfyui")
+                e = _esperar_memoria(vram_mb)
     if e["disponivel_mb"] < vram_mb:
-        return {"ok": False, "texto": f"Sem VRAM: {e['disponivel_mb']} MB disponíveis, {vram_mb} MB pedidos.",
-                "disponivel_mb": e["disponivel_mb"], "reservas": e["reservas"], "descarregados": descarregados}
+        return recusa("SEM_VRAM", f"Sem VRAM: {e['disponivel_mb']} MB disponíveis, {vram_mb} MB pedidos.", descarregados,
+                      _tente_em_s(vram_mb, e["total_mb"]))
     token = secrets.token_urlsafe(18)
     r = {"quem": quem, "vram_mb": vram_mb, "prioridade": prioridade, "motivo": motivo,
          "expira": time.time() + max(30, min(int(segundos), RESERVA_MAX_S))}
     with TRAVA_RESERVAS:
         RESERVAS[token] = r
     return {"ok": True, "token": token, "expira_em": _publica(r)["expira_em"], "descarregados": descarregados}
+
+
+def vigiar_comfyui_uma_vez() -> int | None:
+    """Mantem a reserva do ComfyUI so enquanto ha trabalho na fila; parado, ela vence em um minuto."""
+    fila = comfyui_fila()
+    if fila:
+        with TRAVA_RESERVAS:
+            r = RESERVAS.get(_comfyui["token"])
+            if r and r["expira"] > time.time():
+                r["expira"] = time.time() + 60
+                return fila
+        nova = gpu_reservar("Cofre: ComfyUI", RESERVA_COMFYUI_MB, 5, "gerando imagem, vídeo, música ou 3D", 60)
+        _comfyui["token"] = nova.get("token") or ""
+    return fila
+
+
+def _vigiar_comfyui() -> None:
+    while True:
+        try:
+            fila = None if MODO_JOGO.exists() else vigiar_comfyui_uma_vez()
+        except Exception:
+            fila = None
+        time.sleep(5 if fila is not None else 20)
 
 
 def gpu_renovar(token: str, segundos: int = RESERVA_PADRAO_S) -> dict:
@@ -671,6 +947,59 @@ def gpu_renovar(token: str, segundos: int = RESERVA_PADRAO_S) -> dict:
 def gpu_liberar(token: str) -> dict:
     with TRAVA_RESERVAS:
         return {"ok": RESERVAS.pop(token, None) is not None}
+
+
+# ---------- Conferencia dos campos de um pedido ----------
+class PedidoInvalido(ValueError):
+    """O pedido veio errado (campo faltando ou de tipo errado): vira 400 com a frase, nunca 500."""
+
+
+def _inteiro(corpo: dict, campo: str, padrao: int | None = None, minimo: int | None = None, maximo: int | None = None) -> int:
+    v = corpo.get(campo, padrao)
+    if v is None:
+        raise PedidoInvalido(f"falta o campo {campo}")
+    if isinstance(v, bool) or not isinstance(v, int):
+        raise PedidoInvalido(f"{campo} deve ser um número inteiro")
+    if (minimo is not None and v < minimo) or (maximo is not None and v > maximo):
+        limites = f"entre {minimo} e {maximo}" if maximo is not None else f"{minimo} ou mais"
+        raise PedidoInvalido(f"{campo} deve ser {limites}")
+    return v
+
+
+def _texto(corpo: dict, campo: str, maximo: int, obrigatorio: bool = False) -> str:
+    v = corpo.get(campo)
+    if v is None or v == "":
+        if obrigatorio:
+            raise PedidoInvalido(f"falta o campo {campo}")
+        return ""
+    if not isinstance(v, str):
+        raise PedidoInvalido(f"{campo} deve ser texto")
+    v = v.strip()
+    if not v and obrigatorio:
+        raise PedidoInvalido(f"falta o campo {campo}")
+    if len(v) > maximo:
+        raise PedidoInvalido(f"{campo} deve ter até {maximo} caracteres")
+    return v
+
+
+def _logico(corpo: dict, campo: str, padrao: bool) -> bool:
+    v = corpo.get(campo, padrao)
+    if not isinstance(v, bool):
+        raise PedidoInvalido(f"{campo} deve ser true ou false")
+    return v
+
+
+def _um_de(corpo: dict, campo: str, opcoes) -> str:
+    v = corpo.get(campo)
+    if not isinstance(v, str) or v not in opcoes:
+        raise PedidoInvalido(f"{campo} deve ser um de: {', '.join(opcoes)}")
+    return v
+
+
+# Rotas POST que existem: pedido com campo errado numa delas e 400; rota fora da lista e 404.
+ROTAS_POST = {"/api/ligar", "/api/desligar", "/api/parar-tudo", "/api/descarregar", "/api/medir", "/api/perguntar", "/api/vigia",
+              "/api/esquecer", "/api/ficha", "/api/simulado", "/api/papeis/trocar", "/api/papeis/voltar", "/api/papeis/manter",
+              "/api/kit", "/api/gpu/reservar", "/api/gpu/renovar", "/api/gpu/liberar", "/api/agora", "/api/modo-jogo"}
 
 
 class Central(BaseHTTPRequestHandler):
@@ -694,25 +1023,71 @@ class Central(BaseHTTPRequestHandler):
     def _json(self, codigo: int, obj) -> None:
         self._enviar(codigo, "application/json; charset=utf-8", json.dumps(obj, ensure_ascii=False).encode("utf-8"))
 
+    def _erro(self, status: int, codigo: str, frase: str, **mais) -> None:
+        """Todo erro sai igual: {"erro": frase, "codigo": CODIGO}. Quem chama decide pelo status e pelo codigo."""
+        self._json(status, {"erro": frase, "codigo": codigo} | mais)
+
     def _local_ok(self) -> bool:
         return sabio.pedido_local_ok(self.headers.get("Host"), self.headers.get("Origin"))
 
+    def _do_contrato(self, corpo: dict) -> bool:
+        """As rotas POST que outros programas usam, com cada campo conferido. Devolve False se a rota nao e daqui."""
+        rota = self.path
+        if rota == "/api/ligar":
+            self._json(200, ligar(_um_de(corpo, "servico", SERVICOS), _texto(corpo, "quem", 60)))
+        elif rota == "/api/desligar":
+            r = desligar(_um_de(corpo, "servico", SERVICOS), _texto(corpo, "quem", 60), _logico(corpo, "forcar", False))
+            if r["ok"]:
+                self._json(200, r)
+            else:
+                self._erro(409 if r.get("codigo") else 500, r.get("codigo") or "INTERNO", r["texto"], ok=False)
+        elif rota == "/api/descarregar":
+            self._json(200, descarregar(_texto(corpo, "modelo", 100, obrigatorio=True)))
+        elif rota == "/api/medir":
+            papel, modelo = _texto(corpo, "papel", 40), _texto(corpo, "modelo", 100)
+            if not papel and not modelo:
+                raise PedidoInvalido("falta o campo papel (ou modelo)")
+            self._json(*medir_papel(papel, modelo))
+        elif rota == "/api/gpu/reservar":
+            r = gpu_reservar(_texto(corpo, "quem", 60, obrigatorio=True), _inteiro(corpo, "vram_mb", minimo=1),
+                             _inteiro(corpo, "prioridade", 5, 0, 10), _texto(corpo, "motivo", 200),
+                             _inteiro(corpo, "segundos", RESERVA_PADRAO_S, 1), _logico(corpo, "descarregar", True))
+            if r["ok"]:
+                self._json(200, r)
+            else:
+                self._json(409, r | {"erro": r["texto"]})
+        elif rota == "/api/gpu/renovar":
+            r = gpu_renovar(_texto(corpo, "token", 100, obrigatorio=True), _inteiro(corpo, "segundos", RESERVA_PADRAO_S, 1))
+            self._json(200, r) if r["ok"] else self._erro(404, "NAO_ENCONTRADO", r["texto"], ok=False)
+        elif rota == "/api/gpu/liberar":
+            r = gpu_liberar(_texto(corpo, "token", 100, obrigatorio=True))
+            self._json(200, r) if r["ok"] else self._erro(404, "NAO_ENCONTRADO", "Reserva não encontrada (venceu ou foi liberada).", ok=False)
+        else:
+            return False
+        return True
+
     def do_GET(self):
         if not self._local_ok():
-            return self._json(403, {"erro": "pedido de outro site bloqueado"})
+            return self._erro(403, "ORIGEM", "pedido de outro site bloqueado")
         rota, _, consulta = self.path.partition("?")
         params = {k: v[-1] for k, v in urllib.parse.parse_qs(consulta).items()}
         if rota in ("/", "/index.html"):
             self._enviar(200, "text/html; charset=utf-8", PAINEL.read_bytes())
         elif rota == "/api/estado":
             self._json(200, estado())
+        elif rota == "/api/contrato":
+            self._json(200, contrato.documento())
+        elif rota == "/api/modelos":
+            self._json(200, modelos_do_contrato(params.get("todos") == "1"))
+        elif rota == "/api/fichas":
+            self._json(200, fichas())
         elif rota == "/api/sugerir":
             self._json(200, sugestoes(params.get("texto", "")[:2000]))
         elif rota == "/api/historico":
             if params.get("id"):
                 item = HISTORICO.pegar(params["id"])
                 if not item:
-                    return self._json(404, {"erro": "nao encontrado"})
+                    return self._erro(404, "NAO_ENCONTRADO", "nao encontrado")
                 return self._json(200, item | {"quando_br": tarefas.quando_br(item["quando"])})
             lista = HISTORICO.listar(params.get("busca", ""), int(params.get("limite") or 100))
             self._json(200, {"itens": [i | {"quando_br": tarefas.quando_br(i["quando"])} for i in lista]})
@@ -729,35 +1104,35 @@ class Central(BaseHTTPRequestHandler):
         elif rota == "/api/ficha":
             # Dado de saude da familia: mesma barreira da chave (so esta pagina le, nunca outro site).
             if self.headers.get("Sec-Fetch-Site") == "cross-site":
-                return self._json(403, {"erro": "pedido de outro site bloqueado"})
+                return self._erro(403, "ORIGEM", "pedido de outro site bloqueado")
             self._json(200, tarefas.ler_ficha() | {"tipos_sangue": list(tarefas.TIPOS_SANGUE)})
         elif rota == "/api/chave":
             # So esta pagina le a resposta: a Central nao libera CORS, barra nomes de dominio (DNS rebinding)
             # e recusa o que o navegador marca como vindo de outro site, mesmo sem Origin.
             if self.headers.get("Sec-Fetch-Site") == "cross-site":
-                return self._json(403, {"erro": "pedido de outro site bloqueado"})
+                return self._erro(403, "ORIGEM", "pedido de outro site bloqueado")
             self._json(200, {"chave": sabio.chave_api()})
         elif rota == "/health":
-            self._json(200, {"status": "ok"})
+            self._json(200, {"status": "ok", "contrato": contrato.VERSAO})
         else:
-            self._json(404, {"erro": "nao encontrado"})
+            self._erro(404, "ROTA", "rota nao encontrada")
 
     def do_POST(self):
         # Acoes so com JSON: um formulario de outro site nao consegue mandar isso sem o navegador perguntar antes.
         if not self._local_ok() or not (self.headers.get("Content-Type") or "").startswith("application/json"):
-            return self._json(403, {"erro": "pedido de outro site bloqueado"})
+            return self._erro(403, "ORIGEM", "pedido de outro site bloqueado (POST só com Content-Type: application/json)")
         try:
             n = int(self.headers.get("Content-Length") or 0)
             corpo = json.loads(self.rfile.read(n) or b"{}")
         except Exception:
-            return self._json(400, {"erro": "JSON invalido"})
+            return self._erro(400, "JSON_INVALIDO", "JSON invalido")
+        if not isinstance(corpo, dict):
+            return self._erro(400, "JSON_INVALIDO", "o corpo deve ser um objeto JSON")
         try:
-            if self.path == "/api/ligar" and corpo.get("servico") in SERVICOS:
-                self._json(200, ligar(corpo["servico"]))
+            if self._do_contrato(corpo):
+                pass
             elif self.path == "/api/parar-tudo":
                 self._json(200, parar_tudo())
-            elif self.path == "/api/descarregar" and corpo.get("modelo"):
-                self._json(200, descarregar(str(corpo["modelo"])))
             elif self.path == "/api/perguntar" and str(corpo.get("pergunta") or "").strip():
                 modo = corpo.get("modo") if corpo.get("modo") in ("buscar", "rapida", "fonte") else "fonte"
                 self._perguntar(str(corpo["pergunta"]).strip()[:4000], modo, bool(corpo.get("de_novo")))
@@ -777,17 +1152,6 @@ class Central(BaseHTTPRequestHandler):
                 self._json(200, manter_modelo(corpo["papel"]))
             elif self.path == "/api/kit":
                 self._json(200, montar_kit())
-            elif self.path == "/api/gpu/reservar" and isinstance(corpo.get("vram_mb"), int) and corpo["vram_mb"] > 0 \
-                    and 0 < len(str(corpo.get("quem") or "").strip()) <= 60:
-                r = gpu_reservar(str(corpo["quem"]).strip(), corpo["vram_mb"], int(corpo.get("prioridade", 5)),
-                                 str(corpo.get("motivo") or "")[:200], int(corpo.get("segundos") or RESERVA_PADRAO_S))
-                self._json(200 if r["ok"] else 409, r)
-            elif self.path == "/api/gpu/renovar" and corpo.get("token"):
-                r = gpu_renovar(str(corpo["token"]), int(corpo.get("segundos") or RESERVA_PADRAO_S))
-                self._json(200 if r["ok"] else 404, r)
-            elif self.path == "/api/gpu/liberar" and corpo.get("token"):
-                r = gpu_liberar(str(corpo["token"]))
-                self._json(200 if r["ok"] else 404, r)
             elif self.path == "/api/agora":
                 AGORA.set()
                 PEDIU_AGORA.set()
@@ -798,10 +1162,14 @@ class Central(BaseHTTPRequestHandler):
                 if r["ligado"]:
                     # Tudo fechado: a Central sai tambem, depois de responder (shutdown precisa de outra thread).
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
+            elif self.path in ROTAS_POST:
+                self._erro(400, "CAMPO_INVALIDO", "falta um campo obrigatório ou o valor tem o tipo errado")
             else:
-                self._json(404, {"erro": "nao encontrado"})
+                self._erro(404, "ROTA", "rota nao encontrada")
+        except PedidoInvalido as erro:
+            self._erro(400, "CAMPO_INVALIDO", str(erro))
         except Exception as erro:
-            self._json(500, {"erro": str(erro)})
+            self._erro(500, "INTERNO", str(erro))
 
     def _perguntar(self, pergunta: str, modo: str = "fonte", de_novo: bool = False) -> None:
         """Responde do jeito pedido, com o andamento em tempo real (SSE): "buscar" (so a biblioteca, sem IA),
@@ -896,6 +1264,7 @@ def main() -> None:
     ap.add_argument("--porta", type=int, default=8070)
     args = ap.parse_args()
     servidor = ThreadingHTTPServer(("127.0.0.1", args.porta), Central)
+    threading.Thread(target=_vigiar_comfyui, daemon=True).start()
     print(f"Central do Cofre:  http://127.0.0.1:{args.porta}")
     print("Para parar: Ctrl+C nesta janela (os servicos ligados continuam).", flush=True)
     try:
