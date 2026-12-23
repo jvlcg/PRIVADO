@@ -23,6 +23,8 @@ param(
 )
 . "$PSScriptRoot\comum.ps1"
 $ErrorActionPreference = 'Continue'
+# Aceita os modelos separados por virgula num texto so (e assim que chegam quando o script e chamado com -File).
+$Modelos = @($Modelos | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 if (-not $Apelido) {
     Write-Host ''

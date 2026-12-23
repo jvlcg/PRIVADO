@@ -362,6 +362,19 @@
       }
      ]
     }
+   },
+   "raciocinio": {
+    "motor": "llama.cpp b12138",
+    "quando": "2026-12-23",
+    "padrao": "ligado",
+    "desliga": true,
+    "limite": true,
+    "caracteres": {
+     "padrao": 1866,
+     "pedido": null,
+     "desligado": 0,
+     "com_limite": 77
+    }
    }
   },
   "gemma-4-e4b": {
@@ -605,6 +618,19 @@
      "revisao": "4b4a2c1d584be7264f87aac328a1bc739ce81b6c",
      "contrato": "2026.12.2",
      "fonte": "Estúdio"
+    }
+   },
+   "raciocinio": {
+    "motor": "llama.cpp b12138",
+    "quando": "2026-12-23",
+    "padrao": "ligado",
+    "desliga": true,
+    "limite": true,
+    "caracteres": {
+     "padrao": 1962,
+     "pedido": null,
+     "desligado": 0,
+     "com_limite": 161
     }
    }
   },
@@ -1134,6 +1160,19 @@
      "contrato": "2026.12.4",
      "fonte": "Estúdio"
     }
+   },
+   "raciocinio": {
+    "motor": "llama.cpp b12138",
+    "quando": "2026-12-23",
+    "padrao": "ligado",
+    "desliga": true,
+    "limite": true,
+    "caracteres": {
+     "padrao": 1976,
+     "pedido": null,
+     "desligado": 0,
+     "com_limite": 167
+    }
    }
   },
   "nanbeige-4.3-3b": {
@@ -1210,6 +1249,19 @@
      "ram_pico_mb": 3311,
      "quando": "2026-12-23",
      "motor": "llama.cpp b12138"
+    }
+   },
+   "raciocinio": {
+    "motor": "llama.cpp b12138",
+    "quando": "2026-12-23",
+    "padrao": "ligado",
+    "desliga": true,
+    "limite": true,
+    "caracteres": {
+     "padrao": 2196,
+     "pedido": null,
+     "desligado": 0,
+     "com_limite": 108
     }
    }
   },
@@ -1374,6 +1426,19 @@
      "quando": "2026-12-23",
      "motor": "llama.cpp b11901"
     }
+   },
+   "raciocinio": {
+    "motor": "llama.cpp b12138",
+    "quando": "2026-12-23",
+    "padrao": "ligado",
+    "desliga": true,
+    "limite": true,
+    "caracteres": {
+     "padrao": 1834,
+     "pedido": null,
+     "desligado": 0,
+     "com_limite": 77
+    }
    }
   },
   "whisper-large-v3-turbo": {
@@ -1422,6 +1487,21 @@
      "fios": 2,
      "watts": 116,
      "wh_por_minuto_de_audio": 1.4942
+    },
+    "cuda": {
+     "motor": "whisper.cpp b5130",
+     "quando": "2026-12-23",
+     "carga_s": 0.6,
+     "segundos": 1.1,
+     "segundos_de_audio": 52.9,
+     "vezes_o_tempo_real": 48.0,
+     "erro_de_palavras": 0.0545,
+     "palavras": 165,
+     "vram_mb": 1311,
+     "ram_pico_mb": 517,
+     "fios": 4,
+     "watts": 126,
+     "wh_por_minuto_de_audio": 0.0768
     }
    }
   }
