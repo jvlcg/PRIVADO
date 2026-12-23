@@ -46,10 +46,10 @@ foreach ($m in $baixados) {
     $reg = $estado.modelos[$m.id]
     foreach ($a in $m.arquivos) {
         $nome = Split-Path $a.caminho -Leaf
-        try { $info = Obter-InfoArquivo $m.repo $a.caminho }
+        try { $info = Obter-InfoArquivo (Repo-Do-Arquivo $m $a) $a.caminho }
         catch {
             Aviso "$($m.id): $nome sumiu do repositorio"
-            $md.Add("- **$($m.id)**: $nome nao existe mais em $($m.repo); ajuste o catalogo")
+            $md.Add("- **$($m.id)**: $nome nao existe mais em $(Repo-Do-Arquivo $m $a); ajuste o catalogo")
             $pendencias++
             continue
         }

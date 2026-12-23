@@ -4,12 +4,20 @@
   Cada versao fica em motores\<motor>\<versao>\ e motores\<motor>\atual.txt diz qual usar.
   Rodar de novo instala a versao mais nova ao lado da antiga (a antiga fica de reserva).
   Motores marcados com "guardar" no catalogo (instaladores para Linux, Mac, celular) so sao guardados.
+
+  -Versao escolhe uma versao em vez da mais recente. Com -SemTrocar ela fica ao lado da que esta em uso, sem
+  entrar em uso e sem tirar a antiga do lugar: serve para medir a nova antes de trocar. Rodar depois so com
+  -Versao poe essa versao em uso. -So limita os arquivos aos que batem com a expressao.
 .EXAMPLE
   .\instalar-motores.ps1                              # so o llama.cpp
   .\instalar-motores.ps1 -Motor llama.cpp,whisper.cpp
   .\instalar-motores.ps1 -Todos                       # todos os motores do catalogo
+  .\instalar-motores.ps1 -Versao b13604 -SemTrocar    # a b13604 ao lado da atual, para medir
+  .\instalar-motores.ps1 -Versao b13604               # poe a b13604 em uso (a antiga vai para _para-apagar)
+  .\instalar-motores.ps1 -Motor llama.cpp-outras-maquinas -Versao b13604 -SemTrocar -So 'win-(cpu|vulkan)-x64'
 #>
-param([string[]]$Motor = @('llama.cpp'), [switch]$Todos, [switch]$ManterInstaladores)
+param([string[]]$Motor = @('llama.cpp'), [switch]$Todos, [switch]$ManterInstaladores,
+      [string]$Versao = '', [switch]$SemTrocar, [string]$So = '')
 . "$PSScriptRoot\comum.ps1"
 
 $cat = Ler-Catalogo
@@ -83,7 +91,10 @@ foreach ($id in $Motor) {
     if (-not $def) { Aviso "Motor desconhecido: $id (opcoes: $($cat.motores.id -join ', '))"; continue }
     Titulo $def.nome
     $pad = Padroes-Motor $def
-    if ($def.listagem) { $rel = Obter-ReleaseListagem $def $pad.principal } else { $rel = Obter-ReleaseComAsset $def.github $pad.principal }
+    if ($Versao -and $def.listagem) { Aviso 'Este motor nao aceita -Versao (vem de uma pagina de arquivos, nao do GitHub).'; continue }
+    if ($def.listagem) { $rel = Obter-ReleaseListagem $def $pad.principal }
+    elseif ($Versao) { $rel = Obter-ReleaseDaVersao $def.github $Versao }
+    else { $rel = Obter-ReleaseComAsset $def.github $pad.principal }
     if (-not $rel) { Aviso 'Nenhuma versao encontrada para este sistema.'; continue }
 
     $tag = $rel.tag_name
@@ -94,6 +105,8 @@ foreach ($id in $Motor) {
     } else {
         $assets = @($rel.assets | Where-Object { $_.name -match $pad.principal })
         foreach ($e in $pad.extras) { $assets += @($rel.assets | Where-Object { $_.name -match $e }) }
+        if ($So) { $assets = @($assets | Where-Object { $_.name -match $So }) }
+        if ($assets.Count -eq 0) { Aviso "A versao $tag nao tem arquivo para este sistema que bata com o pedido."; continue }
         $total = ($assets | Measure-Object -Property size -Sum).Sum
         Info ("Versao {0}: {1} arquivo(s), {2:N0} MB" -f $tag, $assets.Count, ($total / 1MB))
         if (($total * 3) / 1GB + 2 -gt (Espaco-LivreGB)) { throw 'Espaco insuficiente no SSD.' }
@@ -128,7 +141,7 @@ foreach ($id in $Motor) {
                 if (-not $ManterInstaladores) { Remove-Item -LiteralPath $arq -Force }
             }
         }
-        if ($def.codigo_fonte -and $rel.zipball_url) {
+        if ($def.codigo_fonte -and $rel.zipball_url -and -not $So) {
             Info 'Baixando o codigo-fonte (para compilar em qualquer maquina)'
             Baixar-Url $rel.zipball_url (Join-Path $tmp "$id-$tag-codigo-fonte.zip") -Silencioso
         }
@@ -136,9 +149,18 @@ foreach ($id in $Motor) {
         Ok "Instalado em $(Caminho-Relativo $pastaVer)"
     }
 
-    [IO.File]::WriteAllText((Join-Path $pastaBase 'atual.txt'), $tag)
-    Limpar-VersoesAntigas $pastaBase $tag
     $registro = [ordered]@{ versao = $tag; publicado = [string]$rel.published_at; instalado_em = (Get-Date -Format s) }
+    $arqAtual = Join-Path $pastaBase 'atual.txt'
+    $emUso = ''
+    if (Test-Path -LiteralPath $arqAtual) { $emUso = (Get-Content -LiteralPath $arqAtual -TotalCount 1).Trim() }
+    if ($SemTrocar -and $emUso -and $emUso -ne $tag) {
+        # Ao lado: a versao em uso continua a mesma e nada sai do lugar. O estado so anota que a nova existe.
+        $null = Atualizar-Estado { param($e) if ($e.motores.Contains($id)) { $e.motores[$id].ao_lado = $registro } }
+        Ok "$tag fica ao lado, sem entrar em uso (em uso: $emUso)"
+        continue
+    }
+    [IO.File]::WriteAllText($arqAtual, $tag)
+    Limpar-VersoesAntigas $pastaBase $tag
     $null = Atualizar-Estado { param($e) $e.motores[$id] = $registro }
     if ($id -eq 'comfyui') { Configurar-ComfyUI $pastaVer }
 }

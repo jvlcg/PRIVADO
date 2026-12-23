@@ -151,6 +151,18 @@ function Obter-InfoRepo($repo) {
     return Invoke-Api "https://huggingface.co/api/models/$repo`?expand[]=sha&expand[]=lastModified&expand[]=gated"
 }
 
+# O repositorio de um arquivo: o do modelo, a nao ser que o catalogo diga outro no proprio arquivo ("repo"). E o
+# caso da cabeca MTP de um modelo oficial: o fabricante publica a origem, e o GGUF pronto vem de outro repositorio.
+function Repo-Do-Arquivo($modelo, $arq) {
+    if ($arq.repo) { return [string]$arq.repo }
+    return [string]$modelo.repo
+}
+
+# Os arquivos que o servidor usa. Os marcados "em_teste" no catalogo foram baixados so para medir e ficam de fora.
+function Arquivos-Em-Uso($modelo) {
+    return @($modelo.arquivos | Where-Object { -not $_.em_teste })
+}
+
 function Caminho-Destino($modelo, $arq) {
     $rel = $arq.destino
     if (-not $rel) { $rel = Split-Path $arq.caminho -Leaf }
@@ -272,6 +284,12 @@ function Obter-ReleaseComAsset($repo, $padrao) {
         if (@($r.assets | Where-Object { $_.name -match $padrao }).Count -gt 0) { return $r }
     }
     return $null
+}
+
+# Uma versao escolhida de um motor no GitHub (ex.: b13604), em vez da mais recente.
+function Obter-ReleaseDaVersao($repo, $versao) {
+    if ($versao -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw "Versao invalida: $versao" }
+    return Invoke-Api "https://api.github.com/repos/$repo/releases/tags/$versao"
 }
 
 # Pasta da versao instalada de um motor (lida de motores\<id>\atual.txt).

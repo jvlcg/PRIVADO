@@ -83,7 +83,15 @@
                                                                                             "tamanho":  991552256,
                                                                                             "sha256":  "7498a37cb619e55f2fcf87eb931f56e99389ed6d432e4c5c66110694c0d65578",
                                                                                             "baixado_em":  "2026-10-25T22:42:54"
-                                                                                        }
+                                                                                        },
+                                                         "MTP/mtp-gemma-4-E4B-it-Q8_0.gguf":  {
+                                                                                                  "destino":  "modelos\\leve\\gemma-4-e4b\\mtp-gemma-4-E4B-it-Q8_0.gguf",
+                                                                                                  "tamanho":  98671936,
+                                                                                                  "sha256":  "c566f6885963c83a0d868f9656287ed5d4f12a2b8f0c86a20524f89a96169ed2",
+                                                                                                  "baixado_em":  "2026-12-23T11:07:57",
+                                                                                                  "repo":  "unsloth/gemma-4-E4B-it-qat-GGUF",
+                                                                                                  "repo_sha":  "8c5a9e4fd5482e2be20fe0bf013b4c262a8f4265"
+                                                                                              }
                                                      },
                                         "local":  "nucleo",
                                         "repo_sha":  "4b4a2c1d584be7264f87aac328a1bc739ce81b6c",
@@ -617,7 +625,15 @@
                                                                                             "tamanho":  986833664,
                                                                                             "sha256":  "021059cce659fe7f9170d5599761d7bbaf644b798dab9503aca30dc43e6beb14",
                                                                                             "baixado_em":  "2026-12-23T01:29:13"
-                                                                                        }
+                                                                                        },
+                                                         "MTP/mtp-gemma-4-E2B-it-Q8_0.gguf":  {
+                                                                                                  "destino":  "modelos\\leve\\gemma-4-e2b\\mtp-gemma-4-E2B-it-Q8_0.gguf",
+                                                                                                  "tamanho":  97836352,
+                                                                                                  "sha256":  "6d1d359ac7a5411a046236a1a687f207ebad50475d484235b95946ef329360cc",
+                                                                                                  "baixado_em":  "2026-12-23T11:08:03",
+                                                                                                  "repo":  "unsloth/gemma-4-E2B-it-qat-GGUF",
+                                                                                                  "repo_sha":  "66a399f68ddd113b06dff02fca9523e55465d11d"
+                                                                                              }
                                                      },
                                         "local":  "nucleo",
                                         "repo_sha":  "675cff42a74c774d6cb76f76d8eacb49b48c9b93",
@@ -643,7 +659,12 @@
                     "llama.cpp":  {
                                       "versao":  "b12138",
                                       "publicado":  "2026-11-05T22:07:28Z",
-                                      "instalado_em":  "2026-11-05T20:51:21"
+                                      "instalado_em":  "2026-11-05T20:51:21",
+                                      "ao_lado":  {
+                                                      "versao":  "b13604",
+                                                      "publicado":  "2026-12-22T11:45:41Z",
+                                                      "instalado_em":  "2026-12-23T11:04:11"
+                                                  }
                                   },
                     "kiwix-tools":  {
                                         "versao":  "3.8.1",
@@ -663,7 +684,12 @@
                     "llama.cpp-outras-maquinas":  {
                                                       "versao":  "b11901",
                                                       "publicado":  "2026-10-26T17:26:52Z",
-                                                      "instalado_em":  "2026-10-26T15:48:29"
+                                                      "instalado_em":  "2026-10-26T15:48:29",
+                                                      "ao_lado":  {
+                                                                      "versao":  "b13604",
+                                                                      "publicado":  "2026-12-22T11:45:41Z",
+                                                                      "instalado_em":  "2026-12-23T11:04:16"
+                                                                  }
                                                   },
                     "whisper.cpp":  {
                                         "versao":  "b5130",

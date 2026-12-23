@@ -67,7 +67,7 @@ $aposentados = @($estado.aposentados)
 foreach ($m in @($cat.modelos | Where-Object { ($_.status -eq 'baixar' -or $dosPapeis -contains $_.id -or $_.teste -eq $true) -and $_.motor -eq 'llama.cpp' })) {
     if (-not ($estado.modelos.Contains($m.id) -and $estado.modelos[$m.id].completo) -or $aposentados -contains $m.id) { continue }
     if (-not $IncluirGigantes -and [double]$m.tamanho_gb -gt ($memoriaGB - 8)) { $escondidos += $m.id; continue }
-    $arqs = @($m.arquivos | ForEach-Object { Caminho-Destino $m $_ })
+    $arqs = @(Arquivos-Em-Uso $m | ForEach-Object { Caminho-Destino $m $_ })
     $modelo = $arqs | Where-Object { (Split-Path $_ -Leaf) -notmatch '^(mmproj|mtp-)' -and $_ -match '\.gguf$' } | Select-Object -First 1
     $mmproj = $arqs | Where-Object { (Split-Path $_ -Leaf) -match '^mmproj' } | Select-Object -First 1
     $mtp = $arqs | Where-Object { (Split-Path $_ -Leaf) -match '^mtp-' -and (Test-Path -LiteralPath $_) } | Select-Object -First 1

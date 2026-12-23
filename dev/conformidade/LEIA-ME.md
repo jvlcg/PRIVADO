@@ -22,7 +22,7 @@ python conformidade.py --json relatorio.json
 python conformidade.py --provas
 ```
 
-- **Nível a** (o padrão): sem carregar modelo. Confere rotas, campos, erros, pedido de outro site, chave e reserva da placa. Leva segundos e não usa a placa.
+- **Nível a** (o padrão): sem carregar modelo. Confere rotas, campos, erros, pedido de outro site, chave, reserva da placa e que nenhuma rota responde com redirecionamento. Leva segundos e não usa a placa.
 - **Nível b:** o nível a e mais as provas com modelo: vetores, conversa, raciocínio com limite, ferramenta, imagem e medida. Carrega os modelos dos papéis, cerca de um minuto de placa.
 
 A chave vem de `--chave-arquivo` (primeira linha do arquivo) ou de uma variável de ambiente (`--chave-env NOME`; o padrão é `COFRE_CHAVE`). Ela nunca é mostrada nem vai para o relatório.
@@ -32,7 +32,7 @@ O programa termina com código 0 se nada falhou, 1 se algo falhou e 2 se o pedid
 ## O que a suíte faz com a máquina
 
 - No nível a, ela faz reservas pequenas e curtas na placa e as libera em seguida. Numa das provas ela reserva quase a placa inteira por um instante, para conferir a recusa. Rode com a placa parada.
-- No nível b, ela pede a placa pela reserva antes de carregar modelo, tira da memória só o que ela mesma carregou e libera a reserva no fim. Se há reserva de outro programa, ela pula as provas com modelo.
+- No nível b, ela pede a placa pela reserva antes de carregar modelo, tira da memória só o que ela mesma carregou e libera a reserva no fim. Se há reserva de outro programa, ela pula as provas com modelo. Se a placa tem um pouco menos livre que o tamanho dos modelos (a área de trabalho também usa vídeo), ela reserva o que há; com menos da metade livre, ela pula.
 - Ela nunca liga nem desliga serviço.
 - Ctrl+C para no meio: o que já foi conferido é mostrado, a reserva é liberada e o que ela carregou sai da memória.
 

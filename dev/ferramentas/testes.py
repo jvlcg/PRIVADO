@@ -219,7 +219,7 @@ class Chave(unittest.TestCase):
             enviados.append(dict(req.header_items()))
             return Resposta()
 
-        with mock.patch.dict(os.environ, {"SABIO_CHAVE": "segredo"}), mock.patch.object(sabio.urllib.request, "urlopen", side_effect=falsa):
+        with mock.patch.dict(os.environ, {"SABIO_CHAVE": "segredo"}), mock.patch.object(sabio, "abrir", side_effect=falsa):
             sabio.http_json(f"{sabio.LLM}/v1/models")
             sabio.http_json("http://outro-servidor.example/api")
         self.assertEqual(enviados[0].get("Authorization"), "Bearer segredo")
@@ -1449,6 +1449,19 @@ class _CentralComChave(central.Central):
         return self.path.partition("?")[0] == "/health" or (self.headers.get("Authorization") is not None and super()._chave_ok())
 
 
+class _CentralQueRedireciona(central.Central):
+    """Manda quem pede a placa para outro endereco. Quem usa nao segue redirecionamento: a chave iria junto."""
+
+    def do_GET(self):
+        if self.path.partition("?")[0] == "/api/gpu":
+            self.send_response(307)
+            self.send_header("Location", "http://127.0.0.1:9/api/gpu")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        super().do_GET()
+
+
 class SuiteDeConformidade(_CentralDeTeste, unittest.TestCase):
     """A suite que qualquer implementacao do contrato de bolso roda (dev\\conformidade\\conformidade.py)."""
 
@@ -1498,6 +1511,26 @@ class SuiteDeConformidade(_CentralDeTeste, unittest.TestCase):
         self.assertIn("A10", falhas)                                               # erro sem o campo codigo
         self.assertIn("A13", falhas)                                               # aceitou pedido de outro site
         self.assertNotIn("A01", falhas)                                            # o que esta certo continua passando
+
+    def test_acusa_a_implementacao_que_redireciona(self):
+        self.assertIn("A25", self.por_estado(self.rodar(), "passou"))
+        falhou = {i["id"]: i["detalhe"] for i in self.rodar(_CentralQueRedireciona) if i["estado"] == "falhou"}
+        self.assertIn("A25", falhou)
+        self.assertIn("/api/gpu", falhou["A25"])
+        self.assertIn("307", falhou["A25"])
+
+    def test_reserva_das_provas_com_modelo_cabe_no_que_a_placa_tem(self):
+        # Em 23/12/2026 as provas com modelo foram puladas por 7 MB: a area de trabalho tinha tomado mais 100 MB de video
+        # e a reserva do tamanho exato dos modelos nao coube. A reserva e um aviso aos outros programas: sem ninguem na
+        # frente, vale reservar o que a placa tem. So nao vale com a placa quase toda tomada por quem nao reservou.
+        quanto = self.conformidade.quanto_reservar
+        modelos = {"agente": 8749, "busca": 1703}
+        placa = {"placa": True, "total_mb": 12288, "disponivel_mb": 10548}
+        self.assertEqual(quanto(modelos, placa), 10452)                            # cabe: o tamanho dos modelos dos papeis
+        self.assertEqual(quanto(modelos, placa | {"disponivel_mb": 10445}), 10381)  # faltam 7 MB: reserva o que ha, menos 64 de folga
+        self.assertEqual(quanto({"grande": 20000}, placa), 10484)                  # maior que a placa: ele se divide com a RAM
+        self.assertIsNone(quanto(modelos, placa | {"disponivel_mb": 3000}))        # menos da metade livre: fica para depois
+        self.assertEqual(quanto(modelos, {"placa": False}), 10452)                 # sem leitura da placa: o tamanho dos modelos
 
     def test_instalacao_que_exige_chave(self):
         import contrato
@@ -1657,6 +1690,33 @@ class ProvasDeMedir(unittest.TestCase):
             self.assertEqual(ctx, medir.CONTEXTO_TEMPORARIO)
             with self.assertRaises(RuntimeError):
                 medir.argumentos_proprios(m, mtp_de="nao-existe-no-catalogo")
+
+    def test_cabeca_mtp_em_teste_so_entra_quando_pedida(self):
+        # Uma cabeca MTP baixada so para medir ("em_teste" no catalogo) nao faz parte do que o servidor de modelos usa.
+        import medir
+        m = {"id": "x", "tipo": "leve", "pasta": "leve\\x", "contexto": 32768,
+             "arquivos": [{"caminho": "x_q4_0.gguf"}, {"caminho": "x-mmproj.gguf", "destino": "mmproj-x.gguf"},
+                          {"caminho": "MTP/mtp-x-Q8_0.gguf", "repo": "outro/x-qat-GGUF", "em_teste": True}]}
+        arqs = medir.arquivos_do_modelo(m)
+        self.assertNotIn("mtp", arqs)
+        self.assertEqual(arqs["mtp_em_teste"].name, "mtp-x-Q8_0.gguf")
+        with mock.patch.object(Path, "is_file", return_value=True), mock.patch.object(medir.papeis, "catalogo", return_value={"x": m}):
+            _, _, com = medir.argumentos_proprios(m)
+            self.assertFalse(com)                                                  # os ajustes do servidor de modelos: sem ela
+            extra, _, com = medir.argumentos_proprios(m, mtp_de="x")               # pedida pelo nome: entra
+            self.assertTrue(com)
+            self.assertEqual(extra[-4:], ["--spec-type", "draft-mtp", "--spec-draft-model", str(arqs["mtp_em_teste"])])
+            self.assertEqual(medir.cabeca_mtp("x"), arqs["mtp_em_teste"])
+            so_cpu = medir.argumentos_do_processador(True, 4, medir.cabeca_mtp("x"))   # so no processador, com a cabeca
+            self.assertEqual(so_cpu[:2], ["--device", "none"])
+            self.assertEqual(so_cpu[-4:], ["--spec-type", "draft-mtp", "--spec-draft-model", str(arqs["mtp_em_teste"])])
+        with mock.patch.object(medir.papeis, "catalogo", return_value={"x": m}):
+            with self.assertRaises(RuntimeError):
+                medir.cabeca_mtp("x")                                              # no catalogo, mas o arquivo nao esta no disco
+        self.assertEqual(medir.nome_da_variante("x", False, "x"), "com-mtp")
+        self.assertEqual(medir.nome_da_variante("x", False, "y"), "mtp-de-y")
+        self.assertEqual(medir.nome_da_variante("x", True, ""), "sem-mtp")
+        self.assertEqual(medir.nome_da_variante("x", False, ""), "padrao")
 
     def test_medida_pede_a_placa_pela_central(self):
         import medir
@@ -1924,6 +1984,41 @@ class ListaUnica(unittest.TestCase):
                          (15.0, "whisper.cpp b5130", {"erro_de_palavras": 0.02, "palavras": 150}))
         self.assertEqual(self.medida("ouvinte", "processador", "2-fios")["vezes_o_tempo_real"], 0.5)
 
+    def test_cabeca_mtp_de_outro_repositorio_baixada_so_para_medir(self):
+        # O fabricante publica a origem da cabeca MTP, nao o GGUF: o arquivo pronto vem de outro repositorio. Baixada so
+        # para medir ("em_teste"), ela aparece na lista com a fonte dela e nao muda o que o modelo servido e.
+        cat = {"regras": self.CAT["regras"], "modelos": [
+            {"id": "pequeno", "nome": "Pequeno", "tipo": "leve", "origem": "google/pequeno-it", "repo": "google/pequeno-it-gguf",
+             "arquivos": [{"caminho": "pequeno-q4_0.gguf"},
+                          {"caminho": "MTP/mtp-pequeno-Q8_0.gguf", "repo": "unsloth/pequeno-it-qat-GGUF", "em_teste": True}],
+             "licenca": "apache-2.0", "motor": "llama.cpp", "contexto": 32768}]}
+        est = {"modelos": {"pequeno": {"completo": True, "repo_sha": "a" * 40, "arquivos": {
+            "pequeno-q4_0.gguf": {"destino": "modelos\\leve\\pequeno\\pequeno-q4_0.gguf", "tamanho": 3000, "sha256": "1" * 64},
+            "MTP/mtp-pequeno-Q8_0.gguf": {"destino": "modelos\\leve\\pequeno\\mtp-pequeno-Q8_0.gguf", "tamanho": 98, "sha256": "8" * 64,
+                                          "repo": "unsloth/pequeno-it-qat-GGUF", "repo_sha": "f" * 40}}}}}
+        med = {"motor": "llama.cpp b12138", "maquina": self.MED["maquina"], "modelos": {"pequeno": {
+            "placa": {"geracao_tok_s": 150.0, "leitura_tok_s": 3000.0, "vram_mb": 2800, "contexto": 32768, "quando": "2026-12-23"},
+            "proprio": {"com-mtp": {"geracao_tok_s": 210.0, "leitura_tok_s": 3000.0, "vram_mb": 2900, "contexto": 32768, "mtp": True,
+                                    "quando": "2026-12-23"}},
+            "qualidade": self.PROVAS, "tarefas_do_estudio": {"cuda": {"acertos": 9, "total": 10, "quando": "2026-12-23"}}}}}
+        d = self.lista.montar(cat, est, med, [])
+        self.assertEqual(self.lista.validar(d), [])
+        pesos, cabeca = d["modelos"][0]["arquivos"]
+        self.assertEqual((pesos["oficial"], pesos["revisao"], "em_teste" in pesos), (True, "a" * 40, False))
+        self.assertEqual((cabeca["uso"], cabeca["repositorio"], cabeca["revisao"], cabeca["oficial"], cabeca["em_teste"]),
+                         ("mtp", "unsloth/pequeno-it-qat-GGUF", "f" * 40, False, True))
+        self.assertEqual(d["modelos"][0]["bytes"], 3000)                           # o tamanho do que e servido, sem a cabeca em teste
+        com = next(e for e in d["modelos"][0]["medidas"] if e["variante"] == "com-mtp")
+        self.assertEqual((com["jeito"], com["mtp"], com["geracao_tok_s"]), ("cuda", True, 210.0))
+        r = self.lista.aplicar_cortes(d, "agente", "cuda")[0]
+        self.assertEqual((r["passa"], r["fonte_oficial"], r["pode_ir_no_produto"]), (True, True, True))
+        # A mesma cabeca em uso (sem "em_teste") faz parte do que e servido: ai o modelo deixa de ser todo oficial.
+        del cat["modelos"][0]["arquivos"][1]["em_teste"]
+        em_uso = self.lista.montar(cat, est, med, [])
+        self.assertEqual(em_uso["modelos"][0]["bytes"], 3098)
+        r = self.lista.aplicar_cortes(em_uso, "agente", "cuda")[0]
+        self.assertEqual((r["passa"], r["fonte_oficial"], r["pode_ir_no_produto"]), (True, False, False))
+
     def test_cortes_eliminam_por_papel_e_por_jeito_de_rodar(self):
         cortes = self.lista.aplicar_cortes
         agente = {r["id"]: r for r in cortes(self.d, "agente", "cuda")}
@@ -2022,6 +2117,126 @@ class ListaUnica(unittest.TestCase):
         self.assertEqual(set(d["regras"]["cortes"]), {"agente", "conversa", "busca", "transcricao"})   # os cortes moram no catalogo
 
 
+class CatalogoDeVerdade(unittest.TestCase):
+    """O que o catalogo deste cofre promete a quem le a lista unica."""
+
+    def test_prefixo_de_busca_escrito_no_catalogo_e_o_que_o_cofre_usa(self):
+        # O cofre poe a instrucao do Qwen3-Embedding antes de cada pergunta (sabio.INSTRUCAO_BUSCA). Quem usa o modelo
+        # por fora precisa ler a mesma coisa na lista: o Estudio mediu a frase certa em primeiro em 3 de 3 com o prefixo
+        # e em 2 de 3 sem ele.
+        import lista
+        import papeis
+        m = papeis.catalogo()["qwen3-embedding-0.6b"]
+        self.assertEqual((m.get("prefixo_pergunta"), m.get("prefixo_trecho")), (sabio.INSTRUCAO_BUSCA, ""))
+        na_lista = [x for x in lista.montar()["modelos"] if x["id"] == "qwen3-embedding-0.6b"]
+        if na_lista:                                                               # so aparece onde o modelo esta baixado
+            self.assertEqual(na_lista[0]["uso"], {"prefixo_pergunta": sabio.INSTRUCAO_BUSCA, "prefixo_trecho": ""})
+
+    def test_desempate_combinado_com_o_estudio(self):
+        # Combinado em 23/12/2026: empate pela soma das rodadas, com margem de 2 em 30; com a prova no teto, o maior primeiro.
+        import lista
+        empate = lista.montar()["regras"]["empate"]
+        self.assertEqual((empate["margem_da_soma"], empate["no_teto"], empate["desempate"]), (0.067, "maior", ["memoria", "velocidade"]))
+        self.assertEqual(round(empate["margem_da_soma"] * 30), 2)
+
+
+class _Anotador(BaseHTTPRequestHandler):
+    """Servidor de mentira que anota o que recebe. Com "destino", responde 302 para la; sem, responde 200."""
+    recebidos: list = []
+    destino = ""
+
+    def _responder(self):
+        tamanho = int(self.headers.get("Content-Length") or 0)
+        if tamanho:
+            self.rfile.read(tamanho)
+        type(self).recebidos.append((self.command, self.path, self.headers.get("Authorization")))
+        if type(self).destino:
+            self.send_response(302)
+            self.send_header("Location", type(self).destino)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        corpo = b'{"ok": true}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    do_GET = do_POST = _responder
+
+    def log_message(self, *a):
+        pass
+
+
+class ChaveSoParaOEnderecoPedido(unittest.TestCase):
+    """Achado do Estudio (23/12/2026): a biblioteca do Python segue um 302 levando a chave junto, e manda o pedido a
+    127.0.0.1 pelo proxy do ambiente. O cofre so fala com servicos desta maquina: sem proxy, e um 3xx e erro."""
+
+    def setUp(self):
+        self.alvo = type("Alvo", (_Anotador,), {"recebidos": [], "destino": ""})
+        self.outro = type("Outro", (_Anotador,), {"recebidos": [], "destino": ""})
+        self.enderecos = []
+        for classe in (self.alvo, self.outro):
+            servidor = ThreadingHTTPServer(("127.0.0.1", 0), classe)
+            threading.Thread(target=servidor.serve_forever, daemon=True).start()
+            self.addCleanup(servidor.server_close)
+            self.addCleanup(servidor.shutdown)
+            self.enderecos.append(f"http://127.0.0.1:{servidor.server_address[1]}")
+
+    def test_redirecionamento_nao_leva_a_chave_a_outro_endereco(self):
+        import medir
+        import urllib.error
+        alvo, outro = self.enderecos
+        self.alvo.destino = outro + "/roubo"
+        with mock.patch.object(sabio, "LLM", alvo), mock.patch.object(sabio, "chave_api", return_value="chave-de-prova"):
+            with self.assertRaises(urllib.error.HTTPError):
+                sabio.http_json(alvo + "/v1/models")
+            with self.assertRaises(urllib.error.HTTPError):
+                sabio.http_texto(alvo + "/texto")
+            self.assertFalse(sabio.servidor_ok(alvo + "/health"))
+        resposta, _, status = medir.http(alvo + "/api/gpu", {"x": 1}, chave="chave-de-prova")
+        self.assertEqual(status, 302)                                              # um 3xx vale como erro, nao como caminho
+        self.assertEqual(self.outro.recebidos, [])                                 # o outro endereco nao recebe nada
+        self.assertEqual([c for _, _, c in self.alvo.recebidos if c], ["Bearer chave-de-prova"] * 2)
+
+    def test_proxy_do_ambiente_nao_recebe_pedido_ao_cofre(self):
+        import medir
+        alvo, proxy = self.enderecos
+        ambiente = {"http_proxy": proxy, "HTTP_PROXY": proxy, "all_proxy": proxy, "ALL_PROXY": proxy}
+        with mock.patch.dict(os.environ, ambiente), mock.patch.object(urllib.request, "_opener", None), \
+             mock.patch.object(sabio, "LLM", alvo), mock.patch.object(sabio, "chave_api", return_value="chave-de-prova"):
+            for nome in ("no_proxy", "NO_PROXY"):
+                os.environ.pop(nome, None)
+            self.assertEqual(sabio.http_json(alvo + "/v1/models"), {"ok": True})
+            self.assertEqual(sabio.http_texto(alvo + "/texto"), '{"ok": true}')
+            self.assertTrue(sabio.servidor_ok(alvo + "/health"))
+            self.assertEqual(medir.http(alvo + "/api/gpu", chave="chave-de-prova")[2], 200)
+        self.assertEqual(self.outro.recebidos, [])                                 # o proxy nao ve pedido nem chave
+        self.assertEqual(len(self.alvo.recebidos), 4)
+
+
+class MotorEmUso(unittest.TestCase):
+    """Duas versoes do motor lado a lado (uma nova, baixada para medir): so a de motores\\llama.cpp\\atual.txt esta em uso."""
+
+    def test_o_motor_em_uso_e_o_do_atual_txt_e_nao_o_de_numero_maior(self):
+        import medir
+        with tempfile.TemporaryDirectory() as pasta:
+            base = Path(pasta) / "motores" / "llama.cpp"
+            for versao in ("b12138", "b13604"):
+                (base / versao).mkdir(parents=True)
+                (base / versao / "llama-server.exe").write_bytes(b"")
+            (base / "atual.txt").write_text("b12138", encoding="ascii")
+            with mock.patch.object(medir, "RAIZ", Path(pasta)):
+                self.assertEqual(medir._llama_server().parent.name, "b12138")     # a nova, ao lado, nao entra em uso sozinha
+                (base / "atual.txt").write_text("b13604\r\n", encoding="ascii")
+                self.assertEqual(medir._llama_server().parent.name, "b13604")
+                (base / "atual.txt").write_text("..\\..\\fora", encoding="ascii")
+                self.assertEqual(medir._llama_server().parent.name, "b13604")     # nome estranho nao vale: a de numero maior
+                (base / "atual.txt").unlink()
+                self.assertEqual(medir._llama_server().parent.name, "b13604")     # sem o arquivo, como antes
+
+
 class MedidasDaEtapaUm(unittest.TestCase):
     """As medidas que a etapa 1 do plano pede: motor carimbado, lote aquecido, menos fios, transcricao, raciocinio e
     as tarefas do Estudio."""
@@ -2080,6 +2295,25 @@ class MedidasDaEtapaUm(unittest.TestCase):
         with mock.patch.object(m, "http", side_effect=http_falso), mock.patch.object(m, "placa", return_value=(1000, 50.0)):
             r = m.vetores("http://x", "busca", "k")
         self.assertEqual((r["trechos_s"], r["trechos_s_frio"], r["dimensao"]), (64, 16, 8))   # 32 em 0,5 s; o primeiro lote levou 2 s
+
+    def test_velocidade_guarda_tambem_a_segunda_pergunta_com_o_motor_aquecido(self):
+        # No Vulkan a primeira pergunta paga a compilacao (medido: leitura de 22 tokens por segundo na primeira e milhares
+        # na segunda). A primeira continua sendo a medida de sempre; a segunda fica ao lado, como "morna".
+        m = self.medir
+        tempos = lambda le, gera: {"timings": {"prompt_n": 608, "prompt_per_second": le, "predicted_n": 128, "predicted_per_second": gera}}  # noqa: E731
+        respostas = iter([({"data": []}, 0.0, 200), ({"choices": [{}]}, 3.0, 200), (tempos(22.5, 85.1), 30.0, 200),
+                          (tempos(4500.0, 190.0), 1.0, 200), ({"default_generation_settings": {"n_ctx": 32768}}, 0.0, 200)])
+        pedidos = []
+
+        def http_falso(url, corpo=None, chave="", timeout=300):
+            pedidos.append((url.rsplit("/", 1)[-1], (corpo or {}).get("cache_prompt")))
+            return next(respostas)
+        with mock.patch.object(m, "http", side_effect=http_falso), mock.patch.object(m, "placa", return_value=(1000, 50.0)):
+            r = m.velocidade("http://x", "modelo", "k")
+        self.assertEqual((r["leitura_tok_s"], r["geracao_tok_s"]), (22.5, 85.1))
+        self.assertEqual((r["leitura_morna_tok_s"], r["geracao_morna_tok_s"]), (4500.0, 190.0))
+        self.assertEqual((r["carga_s"], r["contexto"]), (3.0, 32768))
+        self.assertEqual([c for _, c in pedidos[1:4]], [False, False, False])       # nenhuma das perguntas aproveita a anterior
 
     def test_medir_so_no_processador_nao_toca_no_servidor_de_modelos(self):
         # Defeito de 23/12/2026: "--processador" media tambem pela placa, pelo servidor de modelos e sem reserva, e tirou
@@ -2214,6 +2448,28 @@ class MedidasDaEtapaUm(unittest.TestCase):
         self.assertEqual(self.guardado("gemma-4-26b-a4b-qat")["tarefas_do_estudio"]["cuda"]["como"], "dividido entre a placa e a RAM (pedido pelo id)")
         self.assertEqual(self.guardado("gemma-4-e2b")["tarefas_do_estudio"]["vulkan"]["acertos"], 7)
         self.assertEqual(m.importar_tarefas({"medidas": "errado"}, set()), (0, ["o arquivo não tem a lista medidas"]))
+
+    def test_nota_das_tarefas_guarda_a_versao_das_ferramentas(self):
+        # O Estudio mudou as ferramentas do Diretor (versao 2) e mediu de novo. Nota de versao diferente nao se compara:
+        # a medida da versao mais nova fica na frente, mesmo que a antiga tivesse nota maior, e as antigas ficam ao lado.
+        m = self.medir
+        base = {"revisao": "a" * 40, "contrato": "2026.12.5", "motor": "llama.cpp b12138", "jeito": "CUDA, inteiro na placa (pedido pelo id)",
+                "raciocinio": "ligado (o do servidor)", "total": 10, "segundos_por_rodada": [46.0, 36.7, 39.3]}
+        arquivo = {"formato": 1, "quem": "Estúdio", "ferramentas": {"versao": 2}, "medidas": [
+            base | {"modelo": "gemma-4-e2b", "quando": "2026-12-23T09:21:20", "ferramentas_versao": 2, "limite_de_raciocinio": 600,
+                    "rodadas": [10, 9, 10], "mediana": 10, "acertos_somados": 29},
+            base | {"modelo": "gemma-4-e4b", "quando": "2026-12-23T09:30:07", "ferramentas_versao": 1, "limite_de_raciocinio": None,
+                    "rodadas": [10, 10, 10], "mediana": 10},
+            base | {"modelo": "gemma-4-e4b", "quando": "2026-12-23T09:40:00", "limite_de_raciocinio": 600, "rodadas": [9, 9, 9], "mediana": 9}],
+            "anteriores": [base | {"modelo": "gemma-4-e2b", "quando": "2026-12-23T08:49:05", "ferramentas_versao": 1,
+                                   "limite_de_raciocinio": None, "rodadas": [7, 7, 6], "mediana": 7}]}
+        self.assertEqual(m.importar_tarefas(arquivo, {"gemma-4-e2b", "gemma-4-e4b"}), (2, []))
+        e2b = self.guardado("gemma-4-e2b")["tarefas_do_estudio"]["cuda"]
+        self.assertEqual((e2b["acertos"], e2b["acertos_somados"], e2b["ferramentas_versao"], e2b["limite_de_raciocinio"]), (10, 29, 2, 600))
+        self.assertEqual([(x["ferramentas_versao"], x["acertos"], x.get("anterior")) for x in e2b["outras"]], [(1, 7, True)])
+        e4b = self.guardado("gemma-4-e4b")["tarefas_do_estudio"]["cuda"]
+        self.assertEqual((e4b["ferramentas_versao"], e4b["acertos"]), (2, 9))      # sem versao propria, vale a do arquivo; e fica na frente
+        self.assertEqual([(x["ferramentas_versao"], x["acertos"]) for x in e4b["outras"]], [(1, 10)])
 
 
 if __name__ == "__main__":

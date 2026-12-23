@@ -32,7 +32,7 @@ if (-not $m) {
     throw "Id '$Id' nao e um modelo de chat do catalogo."
 }
 
-$arquivos = @($m.arquivos | ForEach-Object { Caminho-Destino $m $_ })
+$arquivos = @(Arquivos-Em-Uso $m | ForEach-Object { Caminho-Destino $m $_ })
 $modelo = $arquivos | Where-Object { (Split-Path $_ -Leaf) -notmatch '^(mmproj|mtp-)' -and $_ -match '\.gguf$' } | Select-Object -First 1
 $mmproj = $arquivos | Where-Object { (Split-Path $_ -Leaf) -match '^mmproj' } | Select-Object -First 1
 $mtp = $arquivos | Where-Object { (Split-Path $_ -Leaf) -match '^mtp-' -and (Test-Path -LiteralPath $_) } | Select-Object -First 1

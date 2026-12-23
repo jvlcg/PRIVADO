@@ -88,7 +88,7 @@ def http(url: str, corpo: dict | None = None, chave: str = "", timeout: int = 30
     req = urllib.request.Request(url, data=None if corpo is None else json.dumps(corpo).encode("utf-8"), headers=cab)
     t = time.time()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with sabio.abrir(req, timeout=timeout) as r:  # sem proxy e sem seguir redirecionamento: a chave so vai ao endereco pedido
             return json.loads(r.read().decode("utf-8")), time.time() - t, r.status
     except urllib.error.HTTPError as e:
         return {"erro": e.read()[:400].decode("utf-8", "replace")}, time.time() - t, e.code
@@ -250,7 +250,9 @@ def descarregar(base: str, chave: str, modelo: str, repouso_mb: int | None = Non
 # ---------- Velocidade ----------
 
 def velocidade(base: str, modelo: str, chave: str) -> dict:
-    """Carga (se o modelo nao estava na memoria), leitura, geracao, memoria de video e energia da pergunta padrao."""
+    """Carga (se o modelo nao estava na memoria), leitura, geracao, memoria de video e energia da pergunta padrao. A
+    mesma pergunta vai duas vezes: a primeira e a medida de sempre; a segunda, com o motor aquecido, fica ao lado
+    (leitura_morna_tok_s e geracao_morna_tok_s). No Vulkan a diferenca e grande: a primeira paga a compilacao."""
     estava = modelo in carregados(base, chave)
     antes = vram_mb()
     a, s, status = http(f"{base}/v1/chat/completions", {"model": modelo, "messages": [{"role": "user", "content": "Diga ok."}],
@@ -264,6 +266,10 @@ def velocidade(base: str, modelo: str, chave: str) -> dict:
     if status != 200:
         raise RuntimeError(f"{modelo}: o servidor respondeu {status}: {b.get('erro')}")
     r |= _tempos(b)
+    morna, _, status = http(f"{base}/v1/chat/completions", {"model": modelo, "messages": [{"role": "user", "content": PEDIDO}],
+                                                           "max_tokens": GERAR, "temperature": 0, "cache_prompt": False}, chave)
+    if status == 200:
+        r |= {"leitura_morna_tok_s": _tempos(morna)["leitura_tok_s"], "geracao_morna_tok_s": _tempos(morna)["geracao_tok_s"]}
     depois = vram_mb()
     r["vram_mb"] = None if estava or antes is None or depois is None else max(0, depois - antes)
     props, _, _ = http(f"{base}/props?model={modelo}", chave=chave, timeout=20)
@@ -582,20 +588,31 @@ def _catalogo() -> dict:
 
 
 def arquivos_do_modelo(m: dict) -> dict:
-    """Caminhos no disco, como o Caminho-Destino do comum.ps1: {modelo, mmproj, mtp}."""
+    """Caminhos no disco, como o Caminho-Destino do comum.ps1: {modelo, mmproj, mtp}. Uma cabeca MTP marcada
+    "em_teste" no catalogo (baixada so para medir) vem em "mtp_em_teste": o servidor de modelos nao a usa."""
     base = RAIZ if m.get("local") != "cofre" else Path((_catalogo().get("cofre") or {}).get("raiz") or RAIZ)
     pasta = base / "modelos" / str(m.get("pasta") or "")
     r = {}
     for a in m.get("arquivos") or []:
         nome = a.get("destino") or Path(a["caminho"]).name
         tipo = "mmproj" if nome.startswith("mmproj") else "mtp" if nome.startswith("mtp-") else "modelo"
+        if tipo == "mtp" and a.get("em_teste") is True:
+            tipo = "mtp_em_teste"
         if tipo != "modelo" or nome.endswith(".gguf"):
             r.setdefault(tipo, pasta / nome)
     return r
 
 
 def _llama_server() -> Path:
-    achados = sorted((RAIZ / "motores" / "llama.cpp").glob("**/llama-server.exe"))
+    """O llama-server em uso: o da versao que motores\\llama.cpp\\atual.txt diz (como o Pasta-Motor do comum.ps1).
+    Uma versao nova, instalada ao lado para medir, nao entra em uso sozinha. Sem o arquivo: a de numero maior."""
+    base = RAIZ / "motores" / "llama.cpp"
+    try:
+        versao = (base / "atual.txt").read_text(encoding="utf-8-sig").strip()
+    except OSError:
+        versao = ""
+    achados = sorted((base / versao).glob("**/llama-server.exe")) if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", versao) else []
+    achados = achados or sorted(base.glob("**/llama-server.exe"))
     if not achados:
         raise RuntimeError("llama-server.exe não encontrado em motores\\llama.cpp.")
     return achados[-1]
@@ -645,7 +662,7 @@ def servidor_temporario(m: dict, extra: list[str], porta: int = PORTA_TEMPORARIA
             if time.time() - inicio > 180:
                 raise RuntimeError(f"{m.get('id')}: o servidor temporário não ligou em 3 minutos.")
             try:
-                if urllib.request.urlopen(f"{base}/health", timeout=2).status == 200:
+                if sabio.abrir(f"{base}/health", timeout=2).status == 200:
                     break
             except Exception:
                 time.sleep(0.3)
@@ -653,6 +670,28 @@ def servidor_temporario(m: dict, extra: list[str], porta: int = PORTA_TEMPORARIA
     finally:
         p.kill()
         p.wait(timeout=30)
+
+
+def cabeca_mtp(de: str) -> Path:
+    """A cabeca MTP de um modelo do catalogo, pedida pelo nome dele: a que esta em uso ou, se nao houver, a que foi
+    baixada so para medir."""
+    outro = papeis.catalogo().get(de)
+    if not outro:
+        raise RuntimeError(f"{de} não está no catálogo.")
+    arqs = arquivos_do_modelo(outro)
+    cabeca = arqs.get("mtp") or arqs.get("mtp_em_teste")
+    if not cabeca or not cabeca.is_file():
+        raise RuntimeError(f"{de} não tem cabeça MTP baixada.")
+    return cabeca
+
+
+def nome_da_variante(modelo: str, sem_mtp: bool, mtp_de: str) -> str:
+    """O nome com que uma medida de --proprio e guardada."""
+    if sem_mtp:
+        return "sem-mtp"
+    if mtp_de:
+        return "com-mtp" if mtp_de == modelo else f"mtp-de-{mtp_de}"
+    return "padrao"
 
 
 def argumentos_proprios(m: dict, mtp: bool = True, mtp_de: str | None = None) -> tuple[list[str], int, bool]:
@@ -664,24 +703,19 @@ def argumentos_proprios(m: dict, mtp: bool = True, mtp_de: str | None = None) ->
         extra += ["--cache-type-k", "q8_0", "--cache-type-v", "q8_0"]
     if arqs.get("mmproj") and m.get("visao") is not False and arqs["mmproj"].is_file():
         extra += ["--mmproj", str(arqs["mmproj"])]
-    cabeca = arqs.get("mtp")
-    if mtp_de:
-        outro = papeis.catalogo().get(mtp_de)
-        if not outro:
-            raise RuntimeError(f"{mtp_de} não está no catálogo.")
-        cabeca = arquivos_do_modelo(outro).get("mtp")
-        if not cabeca or not cabeca.is_file():
-            raise RuntimeError(f"{mtp_de} não tem cabeça MTP baixada.")
+    cabeca = cabeca_mtp(mtp_de) if mtp_de else arqs.get("mtp")
     com_mtp = bool(mtp and cabeca and cabeca.is_file())
     if com_mtp:
         extra += ["--spec-type", "draft-mtp", "--spec-draft-model", str(cabeca)]
     return extra, int(m.get("contexto") or CONTEXTO_TEMPORARIO), com_mtp
 
 
-def argumentos_do_processador(com_placa: bool, fios: int | None) -> list[str]:
+def argumentos_do_processador(com_placa: bool, fios: int | None, cabeca: Path | None = None) -> list[str]:
     """Para rodar so no processador: sem a placa (se o motor enxerga uma) e, se pedido, com menos fios, que e o
-    teto de um processador menor (a memoria desta maquina continua mais rapida que a dele)."""
-    return (["--device", "none"] if com_placa else []) + (["--threads", str(fios), "--threads-batch", str(fios)] if fios else [])
+    teto de um processador menor (a memoria desta maquina continua mais rapida que a dele). Com uma cabeca MTP,
+    para ver se ela ajuda tambem sem placa."""
+    return (["--device", "none"] if com_placa else []) + (["--threads", str(fios), "--threads-batch", str(fios)] if fios else []) \
+        + (["--spec-type", "draft-mtp", "--spec-draft-model", str(cabeca)] if cabeca else [])
 
 
 def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = False, provas: bool = False,
@@ -705,7 +739,8 @@ def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = Fals
             raise RuntimeError(f"Esta placa não tem como simular {limite_mb} MB agora (memória livre de menos).")
         extra = ["--fit", "on", "--fit-target", str(margem)]
     else:
-        extra = argumentos_do_processador(tem_placa(exe or _llama_server()), fios)
+        com_mtp = bool(mtp_de)
+        extra = argumentos_do_processador(tem_placa(exe or _llama_server()), fios, cabeca_mtp(mtp_de) if mtp_de else None)
     de_busca = m.get("tipo") == "embeddings"
     antes = vram_mb()
     with servidor_temporario(m, extra, contexto=contexto, exe=exe) as (base, chave, processo, ligou):
@@ -718,7 +753,7 @@ def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = Fals
             if "--mmproj" in extra:  # o modelo tem a parte de imagem
                 v["imagem"] = busca_de_imagem(base, m["id"], chave, prefixos(m)[0]) if de_busca else visao(base, m["id"], chave)
         v["ram_pico_mb"] = _ram_pico_mb(processo)
-    if proprio:
+    if proprio or com_mtp:
         v["mtp"] = com_mtp
     if fios:
         v["fios"] = fios
@@ -1005,11 +1040,15 @@ def _resumo_das_tarefas(r: dict, como: str) -> dict:
     rodadas = [int(n) for n in r["rodadas"]]
     segundos = [float(s) for s in r.get("segundos_por_rodada") or [] if isinstance(s, (int, float))]
     raciocinio = str(r.get("raciocinio") or "").lower()
+    inteiro = lambda n: isinstance(n, int) and not isinstance(n, bool)  # noqa: E731
     limite = re.search(r"limite de (\d+)", raciocinio)
+    limite_n = r["limite_de_raciocinio"] if inteiro(r.get("limite_de_raciocinio")) else int(limite.group(1)) if limite else None
     resumo = {"acertos": r["mediana"] if isinstance(r.get("mediana"), int) else statistics.median_low(rodadas), "total": int(r["total"]),
               "rodadas": rodadas, "acertos_somados": sum(rodadas),
               "segundos": round(statistics.median(segundos), 1) if segundos else None,
-              "raciocinio": "desligado" if "deslig" in raciocinio else "ligado", "limite_de_raciocinio": int(limite.group(1)) if limite else None,
+              "raciocinio": "desligado" if "deslig" in raciocinio else "ligado", "limite_de_raciocinio": limite_n,
+              # A versao das ferramentas do Diretor: nota de versao diferente nao se compara.
+              "ferramentas_versao": r["ferramentas_versao"] if inteiro(r.get("ferramentas_versao")) else None,
               "por_tarefa": r.get("por_tarefa"), "como": como, "revisao": r.get("revisao"), "contrato": r.get("contrato"),
               "motor": r.get("motor"), "quando": str(r.get("quando") or time.strftime("%Y-%m-%d"))[:10]}
     return {k: v for k, v in resumo.items() if v is not None or k == "limite_de_raciocinio"}
@@ -1019,19 +1058,23 @@ def importar_tarefas(dados: dict, conhecidos: set[str], fonte: str = "Estúdio")
     """Junta as tarefas de edicao que o Estudio mediu as medidas de cada modelo, por jeito de rodar: a prova de grau 3.
     O arquivo e o que o Estudio deixa na ponte (AAAA-MM-DD_tarefas.json): {"quem", "medidas": [{"modelo", "jeito",
     "rodadas": [acertos de cada rodada], "total", "mediana", "segundos_por_rodada", "raciocinio", "por_tarefa", ...}],
-    "anteriores": [...]}. Com mais de uma medida do mesmo modelo no mesmo jeito, a de melhor nota fica na frente e as
-    outras, mais as anteriores, ficam em "outras". Devolve (quantos guardou, avisos)."""
+    "anteriores": [...]}. Com mais de uma medida do mesmo modelo no mesmo jeito, fica na frente a da versao mais nova
+    das ferramentas do Diretor ("ferramentas_versao"; nota de versao diferente nao se compara) e, entre as da mesma
+    versao, a de melhor nota; as outras, mais as anteriores, ficam em "outras". Devolve (quantos guardou, avisos)."""
     medidas = dados.get("medidas") if isinstance(dados, dict) else None
     if not isinstance(medidas, list):
         return 0, ["o arquivo não tem a lista medidas"]
     avisos: list[str] = []
     grupos: dict[tuple[str, str], list[dict]] = {}
     antigas: dict[tuple[str, str], list[dict]] = {}
+    do_arquivo = (dados.get("ferramentas") or {}).get("versao") if isinstance(dados.get("ferramentas"), dict) else None
     for destino, lista in ((grupos, medidas), (antigas, dados.get("anteriores") if isinstance(dados.get("anteriores"), list) else [])):
         for r in lista:
             if not isinstance(r, dict):
                 avisos.append("medida que não é um objeto")
                 continue
+            if destino is grupos and "ferramentas_versao" not in r and do_arquivo is not None:
+                r = r | {"ferramentas_versao": do_arquivo}  # as medidas atuais sao da versao que o arquivo diz
             modelo, total, rodadas = r.get("modelo"), r.get("total"), r.get("rodadas")
             jeito, como = _jeito_do_texto(r.get("jeito"))
             inteiro = lambda n: isinstance(n, int) and not isinstance(n, bool)  # noqa: E731
@@ -1049,12 +1092,12 @@ def importar_tarefas(dados: dict, conhecidos: set[str], fonte: str = "Estúdio")
             else:
                 destino.setdefault((modelo, jeito), []).append(_resumo_das_tarefas(r, como))
     for (modelo, jeito), lista in grupos.items():
-        lista.sort(key=lambda x: (x["acertos"], x["acertos_somados"]), reverse=True)  # empate: fica a ordem do arquivo
+        lista.sort(key=lambda x: (x.get("ferramentas_versao") or 0, x["acertos"], x["acertos_somados"]), reverse=True)  # empate: a ordem do arquivo
         registro = lista[0] | {"fonte": str(dados.get("quem") or dados.get("fonte") or fonte)}
         outras = lista[1:] + [x | {"anterior": True} for x in antigas.get((modelo, jeito), [])]
         if outras:
-            registro["outras"] = [{k: x[k] for k in ("raciocinio", "limite_de_raciocinio", "acertos", "total", "rodadas", "acertos_somados",
-                                                      "segundos", "quando", "anterior") if k in x} for x in outras]
+            registro["outras"] = [{k: x[k] for k in ("raciocinio", "limite_de_raciocinio", "ferramentas_versao", "acertos", "total", "rodadas",
+                                                      "acertos_somados", "segundos", "quando", "anterior") if k in x} for x in outras]
         guardar(modelo, "tarefas_do_estudio", registro, jeito)
     return len(grupos), avisos
 
@@ -1085,7 +1128,8 @@ def main() -> int:
     ap.add_argument("--proprio", action="store_true",
                     help="na placa, num servidor temporário com os ajustes do servidor de modelos (para modelo fora dos papéis)")
     ap.add_argument("--sem-mtp", action="store_true", help="com --proprio: sem a cabeça MTP")
-    ap.add_argument("--mtp-de", default="", help="com --proprio: usa a cabeça MTP deste outro modelo do catálogo")
+    ap.add_argument("--mtp-de", default="", help="com --proprio ou --exe: usa a cabeça MTP deste modelo do catálogo (o próprio "
+                                                 "modelo, para uma cabeça baixada só para medir)")
     ap.add_argument("--exe", default="", help="outro llama-server.exe (Vulkan, só processador); pede --rotulo")
     ap.add_argument("--dispositivo", default="", help="com --exe e --proprio: a placa a usar (ex.: Vulkan0)")
     ap.add_argument("--rotulo", default="", help="nome com que a medida de --exe é guardada (ex.: vulkan-b11901)")
@@ -1159,14 +1203,14 @@ def _medir(a, m: dict, de_busca: bool, saida: dict, salvar) -> int:
             print("--exe pede um llama-server.exe que exista e um --rotulo.", file=sys.stderr)
             return 2
         r = fora_do_roteador(m, proprio=a.proprio, provas=a.qualidade, mtp=not a.sem_mtp, mtp_de=a.mtp_de or None,
-                             exe=Path(a.exe), dispositivo=a.dispositivo)
+                             exe=Path(a.exe), dispositivo=a.dispositivo, fios=a.fios or None)
         r |= {"modo": "placa" if a.proprio else "processador", "dispositivo": a.dispositivo or None}
         saida[a.rotulo] = r
         salvar(a.modelo, "motores", r, a.rotulo)
         print(json.dumps(saida, ensure_ascii=False, indent=1))
         return 0
     if a.proprio:
-        variante = "sem-mtp" if a.sem_mtp else f"mtp-de-{a.mtp_de}" if a.mtp_de else "padrao"
+        variante = nome_da_variante(a.modelo, a.sem_mtp, a.mtp_de)
         r = fora_do_roteador(m, proprio=True, provas=a.qualidade and variante == "padrao", mtp=not a.sem_mtp, mtp_de=a.mtp_de or None)
         provas, imagem = r.pop("provas", None), r.pop("imagem", None)
         saida[f"proprio_{variante}"] = r

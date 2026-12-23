@@ -1,4 +1,4 @@
-# Contrato do Cofre, versão 2026.12.5
+# Contrato do Cofre, versão 2026.12.6
 
 Gerado por `dev\ferramentas\contrato.py --gravar`. Não edite à mão: mude o `contrato.py` e gere de novo. A Central serve o mesmo conteúdo em `GET /api/contrato`.
 
@@ -25,6 +25,7 @@ O contrato reduzido ao que o produto leva está em `docs\CONTRATO-DE-BOLSO.md`.
 - Modelos em teste (em_teste em /api/modelos) são pedidos pelo id, um por vez, e descarregados no fim com /api/descarregar. Eles saem da lista sem aviso de quebra.
 - Ignore os campos que você não conhece: uma instalação pode mandar mais do que o contrato pede.
 - Trate um 409 com código que você não conhece como recusa: não repita antes de tente_em_s, ou de 30 segundos quando ele não vier.
+- Ao falar com a central e com o servidor de modelos, não siga redirecionamento e não use proxy: a chave iria junto para outro endereço. Um 3xx vale como erro. O urllib, o requests e o httpx fazem as duas coisas se ninguém disser o contrário.
 
 ## Papéis
 
@@ -291,6 +292,13 @@ Confira contrato a cada uso. Se for mais novo que o último que você testou, le
 
 | Data | Versão | Quebra | Mudança |
 | --- | --- | --- | --- |
+| 2026-12-23 | 2026.12.6 | não | Regra nova para quem usa: ao falar com a central e com o servidor de modelos, não siga redirecionamento e não use proxy. O urllib do Python faz as duas coisas sozinho, e a chave vai junto para outro endereço (achado do Estúdio). Os programas do Cofre passaram a seguir a regra. |
+| 2026-12-23 | 2026.12.6 | não | Suíte de conformidade: prova nova A25, nenhuma rota responde com redirecionamento. São 35 provas. |
+| 2026-12-23 | 2026.12.6 | não | Lista única: um arquivo pode vir de outro repositório que o do modelo (a revisão vem com ele) e pode trazer em_teste, verdadeiro quando foi baixado só para medir. Arquivo em teste não conta no tamanho do modelo nem na fonte oficial. |
+| 2026-12-23 | 2026.12.6 | não | Lista única: a prova tarefas_do_estudio guarda ferramentas_versao. Nota de versão diferente das ferramentas não se compara. |
+| 2026-12-23 | 2026.12.6 | não | Lista única e /api/medir: toda medida nova de conversa traz também leitura_morna_tok_s e geracao_morna_tok_s, da segunda vez que a mesma pergunta é feita. No Vulkan a primeira pergunta paga a compilação. |
+| 2026-12-23 | 2026.12.6 | não | Lista única: regras.empate ganhou margem_da_soma e no_teto, como combinado com o Estúdio. O prefixo de pergunta do qwen3-embedding-0.6b passou a vir escrito em uso.prefixo_pergunta. |
+| 2026-12-23 | 2026.12.6 | não | Motor llama.cpp b13604 instalado ao lado do b12138, que continua em uso. As medidas da versão nova entram na lista como variantes (cuda-b13604, cpu-b13604) e como a principal do Vulkan. |
 | 2026-12-23 | 2026.12.5 | não | Rota nova: GET /api/lista, a lista única de modelos (formato 1), com os cortes da regra de recomendação. /api/fichas continua igual até o Estúdio trocar. |
 | 2026-12-23 | 2026.12.5 | não | Contrato de bolso: GET /api/contrato?perfil=bolso devolve o contrato reduzido ao que o produto leva. O documento ganhou os campos perfil e autenticacao. |
 | 2026-12-23 | 2026.12.5 | não | A Central confere a chave quando ela vem: sem o cabeçalho Authorization o pedido passa como antes; com uma chave errada, recebe 401 SEM_CHAVE. Mande a chave também à Central: o produto vai pedir. |

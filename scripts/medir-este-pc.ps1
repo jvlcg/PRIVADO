@@ -7,7 +7,9 @@
   O resultado fica no SSD, em catalogo\medidas-<apelido>.json, e entra sozinho na lista unica de modelos
   (GET /api/lista), com o nome desta maquina. Nada e gravado no computador emprestado.
 
-  Leva de 5 a 20 minutos, conforme a maquina. Ctrl+C para no meio: o que ja foi medido fica guardado.
+  Cada modelo e medido duas vezes seguidas (a primeira pergunta e a segunda, com o motor aquecido) e, quando tem
+  cabeca MTP baixada, tambem com ela. Leva de 10 a 40 minutos, conforme a maquina. Ctrl+C para no meio: o que ja
+  foi medido fica guardado.
 .EXAMPLE
   .\medir-este-pc.ps1 -Apelido notebook-i5-8gb
   .\medir-este-pc.ps1 -Apelido pc-antigo -SoProcessador
@@ -60,6 +62,16 @@ function Motor-DeTeste([string]$tipo) {
     return $null
 }
 
+# O modelo tem cabeca MTP baixada (em uso ou so para medir)? Ela adianta varias palavras de uma vez; no laboratorio,
+# foi so no processador que ela mais ajudou.
+function Tem-Cabeca($m) {
+    foreach ($a in @($m.arquivos)) {
+        $p = Caminho-Destino $m $a
+        if ((Split-Path $p -Leaf) -match '^mtp-' -and (Test-Path -LiteralPath $p)) { return $true }
+    }
+    return $false
+}
+
 function Versao-DoMotor([string]$exe) {
     if ($exe -match 'llama-(b\d+)') { return $Matches[1] }
     return 'b0'
@@ -89,7 +101,8 @@ $feitos = 0
 
 Titulo '1. So no processador'
 foreach ($id in $Modelos) {
-    if (-not ($cat.modelos | Where-Object { $_.id -eq $id })) { Aviso "$id nao esta no catalogo"; continue }
+    $m = $cat.modelos | Where-Object { $_.id -eq $id } | Select-Object -First 1
+    if (-not $m) { Aviso "$id nao esta no catalogo"; continue }
     if (-not $estado.modelos[$id] -or -not $estado.modelos[$id].completo) { Aviso "$id nao esta baixado no SSD"; continue }
     if ($minimoRam.ContainsKey($id) -and $ramGb -lt $minimoRam[$id]) {
         Aviso "$id pulado: pede $($minimoRam[$id]) GB de memoria e esta maquina tem $ramGb GB"
@@ -97,7 +110,12 @@ foreach ($id in $Modelos) {
     }
     Info "$id (pode levar alguns minutos)"
     & $python.FullName -I $medir $id --processador --exe $motorCpu --rotulo $rotuloCpu --maquina $Apelido | Out-Null
-    if ($LASTEXITCODE -eq 0) { Ok "$id medido no processador"; $feitos++ } else { Aviso "$id nao foi medido (codigo $LASTEXITCODE)" }
+    $codigo = $LASTEXITCODE
+    if ($codigo -eq 0) { Ok "$id medido no processador"; $feitos++ } else { Aviso "$id nao foi medido (codigo $codigo)" }
+    if ($codigo -eq 0 -and (Tem-Cabeca $m)) {
+        & $python.FullName -I $medir $id --processador --exe $motorCpu --rotulo "$rotuloCpu-mtp" --mtp-de $id --maquina $Apelido | Out-Null
+        if ($LASTEXITCODE -eq 0) { Ok "$id medido no processador com a cabeca MTP"; $feitos++ } else { Aviso "$id com a cabeca MTP nao foi medido (codigo $LASTEXITCODE)" }
+    }
 }
 
 if (-not $SoProcessador) {
@@ -122,7 +140,13 @@ if (-not $SoProcessador) {
             if ($minimoRam.ContainsKey($id) -and $ramGb -lt $minimoRam[$id]) { continue }
             Info "  $id"
             & $python.FullName -I $medir $id --proprio --exe $motorVulkan --dispositivo $d.id --rotulo $rotulo --maquina $Apelido | Out-Null
-            if ($LASTEXITCODE -eq 0) { Ok "  $id medido em $($d.id)"; $feitos++ } else { Aviso "  $id nao foi medido em $($d.id) (codigo $LASTEXITCODE)" }
+            $codigo = $LASTEXITCODE
+            if ($codigo -eq 0) { Ok "  $id medido em $($d.id)"; $feitos++ } else { Aviso "  $id nao foi medido em $($d.id) (codigo $codigo)" }
+            $m = $cat.modelos | Where-Object { $_.id -eq $id } | Select-Object -First 1
+            if ($codigo -eq 0 -and $m -and (Tem-Cabeca $m)) {
+                & $python.FullName -I $medir $id --proprio --exe $motorVulkan --dispositivo $d.id --rotulo "$rotulo-mtp" --mtp-de $id --maquina $Apelido | Out-Null
+                if ($LASTEXITCODE -eq 0) { Ok "  $id medido em $($d.id) com a cabeca MTP"; $feitos++ } else { Aviso "  $id com a cabeca MTP nao foi medido em $($d.id) (codigo $LASTEXITCODE)" }
+            }
         }
     }
 }

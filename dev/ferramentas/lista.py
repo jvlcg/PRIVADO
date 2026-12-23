@@ -119,17 +119,23 @@ def papeis_de_uso(m: dict, tem_imagem: bool) -> list[str]:
 
 
 def _arquivos(m: dict, reg: dict) -> list[dict]:
-    """Os arquivos baixados, com a fonte. "oficial": o repositorio e da mesma organizacao que fez o modelo."""
+    """Os arquivos baixados, com a fonte. "oficial": o repositorio e da mesma organizacao que fez o modelo. Um arquivo
+    pode vir de outro repositorio que o do modelo ("repo" no arquivo, no catalogo): a revisao dele fica guardada com
+    ele. "em_teste": baixado so para medir; o servidor de modelos nao o usa."""
     do_catalogo = {str(a.get("caminho")): a for a in m.get("arquivos") or [] if isinstance(a, dict)}
     fabricante = str(m.get("origem") or "").split("/")[0].lower()
     revisao = str(reg.get("repo_sha") or "main")
     saida = []
     for caminho, a in (reg.get("arquivos") or {}).items():
-        repo = str((do_catalogo.get(caminho) or {}).get("repo") or m.get("repo") or "")
-        saida.append({"uso": _uso_do_arquivo(caminho, a.get("destino") or ""), "repositorio": repo, "revisao": revisao,
-                      "caminho": caminho, "bytes": a.get("tamanho"), "sha256": a.get("sha256"),
-                      "oficial": bool(fabricante) and repo.split("/")[0].lower() == fabricante,
-                      "quantizacao": quantizacao(_nome(caminho))})
+        do_cat = do_catalogo.get(caminho) or {}
+        repo = str(do_cat.get("repo") or m.get("repo") or "")
+        e = {"uso": _uso_do_arquivo(caminho, a.get("destino") or ""), "repositorio": repo, "revisao": str(a.get("repo_sha") or revisao),
+             "caminho": caminho, "bytes": a.get("tamanho"), "sha256": a.get("sha256"),
+             "oficial": bool(fabricante) and repo.split("/")[0].lower() == fabricante,
+             "quantizacao": quantizacao(_nome(caminho))}
+        if do_cat.get("em_teste") is True:
+            e["em_teste"] = True
+        saida.append(e)
     return saida
 
 
@@ -289,7 +295,7 @@ def montar(cat: dict | None = None, est: dict | None = None, med: dict | None = 
             "id": ident, "nome": str(m.get("nome") or ident), "papeis": usos, "em_uso": em_uso.get(ident, []),
             "parametros": m.get("parametros"), "motor": m.get("motor"), "licenca": licenca(m),
             "fabricante": str(m.get("origem") or m.get("repo") or "").split("/")[0], "origem": m.get("origem"),
-            "arquivos": arquivos, "bytes": sum(int(a["bytes"] or 0) for a in arquivos),
+            "arquivos": arquivos, "bytes": sum(int(a["bytes"] or 0) for a in arquivos if not a.get("em_teste")),
             "capacidades": {
                 # Ferramentas: o resultado da prova (5 pedidos de edicao); nulo = ainda nao medido.
                 "ferramentas": (prova["acertos"] >= prova["total"] - 1 if prova else None) if de_conversa else False,
@@ -378,7 +384,8 @@ def aplicar_cortes(d: dict, papel: str, jeito: str, maquina: str = MAQUINA) -> l
         reprovou = any(valores[c] < cortes[c] for c in valores)
         passa = False if reprovou else None if falta else True
         licenca_ok = (m.get("licenca") or {}).get("pode_vender") is True
-        oficial = bool(m.get("arquivos")) and all(a.get("oficial") for a in m["arquivos"])
+        servidos = [a for a in m.get("arquivos") or [] if not a.get("em_teste")]  # o que esta em teste nao e servido
+        oficial = bool(servidos) and all(a.get("oficial") for a in servidos)
         saida.append({"id": m["id"], "passa": passa, "motivos": motivos, "valores": valores,
                       "prova_de": origem["jeito"] if origem else None, "prova_da_maquina": origem["maquina"] if origem else None,
                       "licenca_ok": licenca_ok, "fonte_oficial": oficial, "pode_ir_no_produto": passa is True and licenca_ok and oficial})

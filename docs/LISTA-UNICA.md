@@ -41,6 +41,10 @@ Cada arquivo tem `uso` (`pesos`, `imagem`, `mtp` ou `configuracao`), `repositori
 
 `oficial` é verdadeiro quando o repositório é da mesma organização que fez o modelo. Um modelo do Google baixado da página da Unsloth, ou do repositório do próprio motor, tem `oficial` falso.
 
+Um arquivo pode vir de outro repositório que o do modelo, e então `repositorio` e `revisao` são os dele. É o caso da cabeça MTP do Gemma 4: o Google publica a origem, e o arquivo pronto vem de outra página.
+
+`em_teste` só aparece quando é verdadeiro: o arquivo foi baixado para medir e não faz parte do que é servido. Ele não conta em `bytes` nem na pergunta se a fonte é oficial. As medidas feitas com ele ficam ao lado, como variantes (`com-mtp`, `cuda-b13604-mtp`).
+
 ### Medidas
 
 Uma medida por jeito de rodar e por variante.
@@ -48,7 +52,7 @@ Uma medida por jeito de rodar e por variante.
 | Campo | O que é |
 | --- | --- |
 | `jeito` | `cuda`, `vulkan` ou `processador`. A prova vale para o jeito em que foi feita |
-| `variante` | nulo na medida principal daquele jeito: é a que a recomendação usa. Com texto, é uma medida ao lado: `sem-mtp`, `video-integrado`, `limite-4096`, `4-fios` |
+| `variante` | nulo na medida principal daquele jeito: é a que a recomendação usa. Com texto, é uma medida ao lado: `sem-mtp`, `com-mtp`, `video-integrado`, `limite-4096`, `4-fios`, ou o motor em que foi feita (`cuda-b13604`, `cpu-b13604`, `vulkan-b13604-mtp`) |
 | `maquina` | o nome de uma das máquinas de `maquinas` |
 | `motor`, `data` | o motor com a versão, e o dia |
 | `grau` | 2: medido em velocidade, memória e provas curtas. 3: medido também nas tarefas reais do Estúdio |
@@ -57,13 +61,16 @@ Uma medida por jeito de rodar e por variante.
 | `raciocinio` | como estava o raciocínio nas provas curtas. Hoje, sempre `desligado` |
 | `carga_s`, `vram_mb`, `ram_mb` | tempo de carga, memória de vídeo e pico de RAM |
 | `leitura_tok_s`, `geracao_tok_s`, `wh_por_pergunta` | conversa: a pergunta padrão, que lê cerca de 600 tokens e gera 128 |
+| `leitura_morna_tok_s`, `geracao_morna_tok_s` | a mesma pergunta feita pela segunda vez, com o motor aquecido. No Vulkan a primeira paga a compilação, e a diferença é grande. As medidas antigas não têm estes campos |
 | `trechos_s`, `dimensao` | busca: um lote de 32 trechos |
 | `vezes_o_tempo_real` | transcrição: segundos de áudio por segundo de trabalho |
 | `provas` | os acertos de cada prova, como `{"acertos": 5, "total": 5}` |
 
 As provas: `instrucao`, `nao_inventar` e `ferramentas` (cinco itens cada, em português, conferidos por código), `imagem` (três figuras), `busca` (12 perguntas), `busca_de_imagem` (oito figuras), `transcricao` (erro de palavras) e `tarefas_do_estudio` (as tarefas reais de edição, medidas pelo Estúdio). `falhas` lista os itens errados, e `data` e `motor` dizem quando e com que motor as provas curtas foram feitas.
 
-Em `tarefas_do_estudio`: `acertos` é a mediana das rodadas e `total`, o número de tarefas. Vêm junto `rodadas` (os acertos de cada uma), `acertos_somados`, `segundos` (a mediana por rodada), `raciocinio`, `limite_de_raciocinio`, `por_tarefa` (em quantas rodadas cada tarefa saiu certa), `como` (inteiro na placa ou dividido com a RAM), `revisao`, `motor`, `contrato`, `quando` e `fonte`. Outras medidas do mesmo modelo no mesmo jeito ficam em `outras`.
+Em `tarefas_do_estudio`: `acertos` é a mediana das rodadas e `total`, o número de tarefas. Vêm junto `rodadas` (os acertos de cada uma), `acertos_somados`, `segundos` (a mediana por rodada), `raciocinio`, `limite_de_raciocinio`, `ferramentas_versao`, `por_tarefa` (em quantas rodadas cada tarefa saiu certa), `como` (inteiro na placa ou dividido com a RAM), `revisao`, `motor`, `contrato`, `quando` e `fonte`. Outras medidas do mesmo modelo no mesmo jeito ficam em `outras`.
+
+`ferramentas_versao` é a versão das ferramentas do Diretor do Estúdio com que a nota foi medida. Nota de versão diferente não se compara: na frente fica sempre a da versão mais nova.
 
 A prova de transcrição usa um áudio feito por voz sintética: serve para comparar modelos e faixas, não como nota de fala real.
 
@@ -99,11 +106,18 @@ Como aplicar, para um papel e um jeito de rodar:
 2. Pega-se a medida principal daquele jeito naquela máquina (`variante` nula). Sem ela, o modelo não passa: falta medida.
 3. A velocidade vem dessa medida. A prova vem dela também; se ela não tiver a prova, vale a de outro jeito ou a de outra máquina, porque o arquivo do modelo é o mesmo.
 4. Um valor abaixo do mínimo reprova. Uma medida que falta não reprova nem aprova: o modelo fica sem indicação.
-5. Licença e fonte oficial são conferidas à parte: `licenca.pode_vender` verdadeiro e todos os arquivos com `oficial` verdadeiro.
+5. Licença e fonte oficial são conferidas à parte: `licenca.pode_vender` verdadeiro e todos os arquivos servidos com `oficial` verdadeiro. Arquivo com `em_teste` não é servido e não entra nessa conta.
 
 `lista.py --cortes` mostra o resultado de hoje. A função é `aplicar_cortes`, em `lista.py`: é a referência para o Estúdio e para o produto chegarem ao mesmo resultado.
 
-`regras.empate` diz como desempatar: ganha o que pede menos memória e, depois, o mais rápido. A margem (`margem_de_acertos`) ainda está por combinar: o Estúdio propõe comparar a soma dos acertos das rodadas, e não a mediana. Por isso `acertos_somados` vem na lista.
+`regras.empate` diz como desempatar. Foi combinado com o Estúdio em 23/12/2026:
+
+1. Dois modelos empatam quando a soma dos acertos das rodadas (`acertos_somados`) difere em até `margem_da_soma` do máximo possível. Hoje é 0,067: 2 acertos em 30. `margem_de_acertos` é a margem sobre a mediana, para quem só tem a mediana.
+2. No grupo empatado, vem primeiro quem tem prova no jeito de rodar daquela máquina.
+3. Se a prova está no teto, ela deixou de separar os modelos, e vale `no_teto`: `maior`, o modelo maior primeiro. Está no teto quando o melhor do grupo fica a menos de uma margem do máximo.
+4. Abaixo do teto vale `desempate`: ganha o que pede menos memória e, depois, o mais rápido.
+
+A função `aplicar_cortes` só aplica os cortes. O desempate é feito por quem recomenda.
 
 ## O que mudou em relação à proposta do plano
 

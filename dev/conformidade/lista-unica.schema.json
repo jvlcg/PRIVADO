@@ -42,7 +42,10 @@
           "required": ["margem_de_acertos", "desempate"],
           "properties": {
             "margem_de_acertos": { "type": "integer", "minimum": 0 },
-            "desempate": { "type": "array", "items": { "enum": ["memoria", "velocidade"] } }
+            "desempate": { "type": "array", "items": { "enum": ["memoria", "velocidade"] }, "description": "Abaixo do teto: o que pede menos memória e, depois, o mais rápido." },
+            "margem_da_soma": { "type": "number", "minimum": 0, "maximum": 1, "description": "Dois modelos empatam quando a soma dos acertos das rodadas difere em até esta fração do máximo possível. 0,067 são 2 acertos em 30." },
+            "no_teto": { "enum": ["maior"], "description": "Com a prova no teto (o melhor do grupo empatado a menos de uma margem do máximo), ela deixou de separar os modelos: o maior vem primeiro." },
+            "nota": { "type": "string" }
           }
         }
       }
@@ -84,7 +87,8 @@
         "bytes": { "type": "integer", "minimum": 1 },
         "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "oficial": { "type": "boolean", "description": "Verdadeiro quando o repositório é da mesma organização que fez o modelo." },
-        "quantizacao": { "type": ["string", "null"] }
+        "quantizacao": { "type": ["string", "null"] },
+        "em_teste": { "type": "boolean", "description": "Só aparece quando é verdadeiro: o arquivo foi baixado para medir e não faz parte do que é servido. Não conta no tamanho do modelo nem na pergunta se a fonte é oficial." }
       }
     },
     "medida": {
@@ -109,6 +113,8 @@
         "leitura_tok_s": { "type": ["number", "null"] },
         "geracao_tok_s": { "type": ["number", "null"] },
         "wh_por_pergunta": { "type": ["number", "null"] },
+        "leitura_morna_tok_s": { "type": ["number", "null"], "description": "A leitura na segunda vez que a mesma pergunta é feita, com o motor aquecido. No Vulkan, a primeira pergunta paga a compilação." },
+        "geracao_morna_tok_s": { "type": ["number", "null"], "description": "A geração na segunda vez que a mesma pergunta é feita, com o motor aquecido." },
         "trechos_s": { "type": ["number", "null"], "description": "Busca: trechos por segundo, num lote de 32." },
         "dimensao": { "type": ["integer", "null"] },
         "vezes_o_tempo_real": { "type": ["number", "null"], "description": "Transcrição: segundos de áudio por segundo de trabalho." },
@@ -141,6 +147,7 @@
             "segundos": { "type": ["number", "null"], "description": "A mediana dos segundos por rodada." },
             "limite_de_raciocinio": { "type": ["integer", "null"], "description": "O limite de raciocínio por pedido, em tokens; nulo sem limite." },
             "por_tarefa": { "type": "object", "description": "Em quantas rodadas cada tarefa foi resolvida." },
+            "ferramentas_versao": { "type": ["integer", "null"], "description": "A versão das ferramentas do Diretor do Estúdio com que a nota foi medida. Nota de versão diferente não se compara." },
             "como": { "type": "string", "description": "Como o modelo rodou: inteiro na placa, ou dividido com a RAM." },
             "outras": { "type": "array", "description": "Outras medidas do mesmo modelo no mesmo jeito (com limite de raciocínio, mais antigas)." },
             "fonte": { "type": "string" },

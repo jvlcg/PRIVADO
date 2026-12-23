@@ -1,4 +1,4 @@
-# Contrato de bolso do Cofre, versão 2026.12.5
+# Contrato de bolso do Cofre, versão 2026.12.6
 
 Gerado por `dev\ferramentas\contrato.py --gravar`. Não edite à mão: mude o `contrato.py` e gere de novo.
 
@@ -27,6 +27,7 @@ O contrato do Cofre reduzido ao que o produto leva: uma central que divide a pla
 - Modelos em teste (em_teste em /api/modelos) são pedidos pelo id, um por vez, e descarregados no fim com /api/descarregar. Eles saem da lista sem aviso de quebra.
 - Ignore os campos que você não conhece: uma instalação pode mandar mais do que o contrato pede.
 - Trate um 409 com código que você não conhece como recusa: não repita antes de tente_em_s, ou de 30 segundos quando ele não vier.
+- Ao falar com a central e com o servidor de modelos, não siga redirecionamento e não use proxy: a chave iria junto para outro endereço. Um 3xx vale como erro. O urllib, o requests e o httpx fazem as duas coisas se ninguém disser o contrário.
 
 ## Papéis
 

@@ -71,7 +71,13 @@
       "busca": { "busca_min": 0.6, "trechos_s_min": 5 },
       "transcricao": { "vezes_o_tempo_real_min": 1 }
     },
-    "empate": { "margem_de_acertos": 1, "desempate": ["memoria", "velocidade"] }
+    "empate": {
+      "nota": "Combinado com o Estúdio em 23/12/2026. Empatam os modelos cuja soma de acertos das rodadas difere em até margem_da_soma do máximo (0,067: 2 em 30). No grupo empatado vem primeiro quem tem prova no jeito de rodar da máquina. Depois: com a prova no teto (o melhor do grupo a menos de uma margem do máximo), vale no_teto (o maior primeiro); abaixo do teto, vale desempate. margem_de_acertos é a margem sobre a mediana, para quem só tem a mediana.",
+      "margem_de_acertos": 1,
+      "margem_da_soma": 0.067,
+      "desempate": ["memoria", "velocidade"],
+      "no_teto": "maior"
+    }
   },
   "observar_orgs": [
     "Qwen", "google", "deepseek-ai", "mistralai", "openai", "zai-org", "moonshotai", "XiaomiMiMo",
@@ -408,6 +414,8 @@
       "motor": "llama.cpp",
       "contexto": 8192,
       "args": "--embedding --pooling last",
+      "prefixo_pergunta": "Instruct: Dada uma pergunta, encontre trechos que a respondam\nQuery: ",
+      "prefixo_trecho": "",
       "prioridade": 1,
       "local": "nucleo",
       "status": "baixar"
@@ -591,7 +599,9 @@
       "pasta": "leve\\gemma-4-e4b",
       "arquivos": [
         { "caminho": "gemma-4-E4B_q4_0-it.gguf" },
-        { "caminho": "gemma-4-E4B-it-mmproj.gguf", "destino": "mmproj-gemma-4-E4B-it.gguf" }
+        { "caminho": "gemma-4-E4B-it-mmproj.gguf", "destino": "mmproj-gemma-4-E4B-it.gguf" },
+        { "caminho": "MTP/mtp-gemma-4-E4B-it-Q8_0.gguf", "repo": "unsloth/gemma-4-E4B-it-qat-GGUF", "em_teste": true,
+          "nota": "cabeça MTP da versão QAT, na conversão da Unsloth: baixada em 23/12/2026 só para medir. O servidor de modelos não a usa. Para o produto, converter do arquivo do Google (google/gemma-4-E4B-it-qat-q4_0-unquantized-assistant)." }
       ],
       "tamanho_gb": 5.72,
       "parametros": "8B (4B efetivos)",
@@ -612,7 +622,9 @@
       "pasta": "leve\\gemma-4-e2b",
       "arquivos": [
         { "caminho": "gemma-4-E2B_q4_0-it.gguf" },
-        { "caminho": "gemma-4-E2B-it-mmproj.gguf", "destino": "mmproj-gemma-4-E2B-it.gguf" }
+        { "caminho": "gemma-4-E2B-it-mmproj.gguf", "destino": "mmproj-gemma-4-E2B-it.gguf" },
+        { "caminho": "MTP/mtp-gemma-4-E2B-it-Q8_0.gguf", "repo": "unsloth/gemma-4-E2B-it-qat-GGUF", "em_teste": true,
+          "nota": "cabeça MTP da versão QAT, na conversão da Unsloth: baixada em 23/12/2026 só para medir. O servidor de modelos não a usa. Para o produto, converter do arquivo do Google (google/gemma-4-E2B-it-qat-q4_0-unquantized-assistant)." }
       ],
       "tamanho_gb": 4.04,
       "parametros": "2B efetivos",

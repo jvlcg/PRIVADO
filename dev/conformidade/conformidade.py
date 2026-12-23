@@ -673,6 +673,23 @@ def _(s: Suite):
         s.exigir(isinstance(p["apelido_em_dia"], bool), f"papel {p['papel']}: apelido_em_dia deveria ser verdadeiro ou falso")
 
 
+@prova("A25", "Nenhuma rota responde com redirecionamento")
+def _(s: Suite):
+    # Quem usa nao segue redirecionamento nem usa proxy ao falar com a central e com o servidor de modelos: o cabecalho
+    # com a chave iria junto, para outro endereco. Um 3xx aqui seria um pedido perdido. (A suite pede com http.client,
+    # que nao segue redirecionamento nem le o proxy do ambiente.)
+    def conferir(rota: str, base: str | None = None, onde: str = "") -> None:
+        r = s.pedir("GET", rota, base=base)
+        s.exigir(not 300 <= r.status < 400,
+                 f"{onde}GET {rota} respondeu {r.status}, um redirecionamento para {r.cabecalhos.get('location')!r}")
+    rotas = ["/", "/api", "/api/rota-que-nao-existe"] + [r["rota"] for r in s.espec["rotas"] if r["metodo"] == "GET"]
+    for rota in dict.fromkeys(rotas):
+        conferir(rota)
+    if (s.estado.get("servicos") or {}).get("chat") and s.base_modelos():
+        conferir("/health", _raiz(s.base_modelos()), "servidor de modelos: ")
+        conferir("/models", s.base_modelos(), "servidor de modelos: ")
+
+
 # ---------- Nivel b: com modelo ----------
 
 def _nivel_b(s: Suite) -> str:
@@ -701,6 +718,21 @@ def _conversar(s: Suite, papel: dict, corpo: dict, chave=None) -> Resposta:
                    base=s.base_modelos(), chave=chave, prazo=240)
 
 
+def quanto_reservar(vram_por_modelo: dict, placa: dict) -> int | None:
+    """Quantos MB a suite reserva para as provas com modelo: o tamanho dos modelos dos papeis ou, se a placa tem um
+    pouco menos que isso livre (a area de trabalho tambem usa video), o que ela tem, menos 64 MB de folga, porque
+    esse numero oscila. A reserva e um aviso aos outros programas, e um modelo que nao cabe inteiro se divide com a
+    RAM. Nulo: menos da metade esta livre, e alguem que nao reservou esta usando a placa; as provas ficam para depois."""
+    pedido = sum(int(v) for v in vram_por_modelo.values())
+    if not placa.get("placa"):
+        return pedido
+    pedido = min(pedido, int(placa["total_mb"]) - 512)
+    livre = placa.get("disponivel_mb")
+    if isinstance(livre, int) and livre < pedido:
+        return None if livre < pedido / 2 else livre - 64
+    return pedido
+
+
 @prova("B01", "A placa está livre e a suíte a reserva antes de carregar modelo")
 def _(s: Suite):
     try:
@@ -718,9 +750,11 @@ def _(s: Suite):
     d = s.dos_papeis = s.pedir("GET", "/api/modelos").json
     s.antes = {p["modelo"]["id"] for p in d["papeis"] if p["modelo"]["estado"] in ("loaded", "loading")}
     por_id = {p["modelo"]["id"]: p["modelo"].get("vram_mb") or 4096 for p in d["papeis"]}
-    pedido = sum(por_id.values())
-    if g.get("placa"):
-        pedido = min(pedido, g["total_mb"] - 512)
+    pedido = quanto_reservar(por_id, g)
+    if pedido is None:
+        s.pulo_b = (f"a placa está ocupada por quem não reservou: {g.get('disponivel_mb')} MB livres para "
+                    f"{sum(por_id.values())} MB de modelos. As provas com modelo ficam para depois")
+        raise Pulo(s.pulo_b)
     r = s.reservar(vram_mb=pedido, prioridade=5, motivo="provas de conformidade com modelo", segundos=600)
     if r.status != 200:
         s.pulo_b = f"a placa não foi cedida agora ({r.codigo}): {(r.json or {}).get('texto') or r.texto[:100]}"

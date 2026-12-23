@@ -61,7 +61,7 @@ $plano = @()
 foreach ($m in $sel) {
     $loc = Local-De $m
     foreach ($a in $m.arquivos) {
-        $info = Obter-InfoArquivo $m.repo $a.caminho
+        $info = Obter-InfoArquivo (Repo-Do-Arquivo $m $a) $a.caminho
         $dest = Caminho-Destino $m $a
         $reg = $null
         if ($estado.modelos.Contains($m.id)) { $reg = $estado.modelos[$m.id].arquivos[$a.caminho] }
@@ -99,8 +99,9 @@ foreach ($p in $plano) {
     } else {
         $parteCompleta = (Test-Path -LiteralPath $parte) -and (Get-Item -LiteralPath $parte).Length -eq $p.info.tamanho
         if (-not $parteCompleta) {
-            $url = "https://huggingface.co/$($m.repo)/resolve/main/$($p.arq.caminho)"
-            Info ("{0:N2} GB de {1}" -f ($p.info.tamanho / 1GB), $m.repo)
+            $repoDe = Repo-Do-Arquivo $m $p.arq
+            $url = "https://huggingface.co/$repoDe/resolve/main/$($p.arq.caminho)"
+            Info ("{0:N2} GB de {1}" -f ($p.info.tamanho / 1GB), $repoDe)
             Baixar-Url $url $parte -Silencioso:$Silencioso -ComTokenHF
         }
         $alvo = $parte
@@ -115,20 +116,25 @@ foreach ($p in $plano) {
     }
     if ($alvo -eq $parte) { Move-Item -Force -LiteralPath $parte -Destination $p.dest }
 
-    if (-not $repoInfo.ContainsKey($m.repo)) { $repoInfo[$m.repo] = Obter-InfoRepo $m.repo }
+    $repoArq = Repo-Do-Arquivo $m $p.arq
+    if (-not $repoInfo.ContainsKey($repoArq)) { $repoInfo[$repoArq] = Obter-InfoRepo $repoArq }
     $registro = [ordered]@{
         destino    = Caminho-Relativo $p.dest $p.local
         tamanho    = $p.info.tamanho
         sha256     = $hash
         baixado_em = (Get-Date -Format s)
     }
+    # Arquivo de outro repositorio que o do modelo: a fonte e a revisao ficam guardadas com ele.
+    if ($repoArq -ne [string]$m.repo) { $registro.repo = $repoArq; $registro.repo_sha = [string]$repoInfo[$repoArq].sha }
     $estado = Atualizar-Estado {
         param($e)
         if (-not $e.modelos.Contains($m.id)) { $e.modelos[$m.id] = [ordered]@{ completo = $false; repo = $m.repo; arquivos = [ordered]@{} } }
         $r = $e.modelos[$m.id]
         $r.local = $p.local
-        $r.repo_sha = $repoInfo[$m.repo].sha
-        $r.repo_modificado = [string]$repoInfo[$m.repo].lastModified
+        if ($repoArq -eq [string]$m.repo) {
+            $r.repo_sha = $repoInfo[$repoArq].sha
+            $r.repo_modificado = [string]$repoInfo[$repoArq].lastModified
+        }
         $r.arquivos[$p.arq.caminho] = $registro
         $r.completo = (@($m.arquivos | Where-Object { -not $r.arquivos.Contains($_.caminho) }).Count -eq 0)
         # Baixado de novo de proposito: deixa de ser aposentado.

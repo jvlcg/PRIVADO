@@ -31,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import papeis  # noqa: E402
 
-VERSAO = "2026.12.5"
+VERSAO = "2026.12.6"
 GRUPO = "Studio"  # os papeis que o contrato promete (grupo em catalogo\papeis.json)
 RAIZ = Path(__file__).resolve().parents[2]
 ARQUIVOS = {"laboratorio": RAIZ / "docs" / "CONTRATO.md", "bolso": RAIZ / "docs" / "CONTRATO-DE-BOLSO.md"}
@@ -39,6 +39,20 @@ ESPECIFICACAO = RAIZ / "dev" / "conformidade" / "contrato-de-bolso.json"
 
 # A mais nova primeiro. "quebra": quem usava a versao anterior precisa mudar algo.
 MUDANCAS = [
+    {"versao": "2026.12.6", "data": "2026-12-23", "quebra": False,
+     "texto": "Regra nova para quem usa: ao falar com a central e com o servidor de modelos, não siga redirecionamento e não use proxy. O urllib do Python faz as duas coisas sozinho, e a chave vai junto para outro endereço (achado do Estúdio). Os programas do Cofre passaram a seguir a regra."},
+    {"versao": "2026.12.6", "data": "2026-12-23", "quebra": False,
+     "texto": "Suíte de conformidade: prova nova A25, nenhuma rota responde com redirecionamento. São 35 provas."},
+    {"versao": "2026.12.6", "data": "2026-12-23", "quebra": False,
+     "texto": "Lista única: um arquivo pode vir de outro repositório que o do modelo (a revisão vem com ele) e pode trazer em_teste, verdadeiro quando foi baixado só para medir. Arquivo em teste não conta no tamanho do modelo nem na fonte oficial."},
+    {"versao": "2026.12.6", "data": "2026-12-23", "quebra": False,
+     "texto": "Lista única: a prova tarefas_do_estudio guarda ferramentas_versao. Nota de versão diferente das ferramentas não se compara."},
+    {"versao": "2026.12.6", "data": "2026-12-23", "quebra": False,
+     "texto": "Lista única e /api/medir: toda medida nova de conversa traz também leitura_morna_tok_s e geracao_morna_tok_s, da segunda vez que a mesma pergunta é feita. No Vulkan a primeira pergunta paga a compilação."},
+    {"versao": "2026.12.6", "data": "2026-12-23", "quebra": False,
+     "texto": "Lista única: regras.empate ganhou margem_da_soma e no_teto, como combinado com o Estúdio. O prefixo de pergunta do qwen3-embedding-0.6b passou a vir escrito em uso.prefixo_pergunta."},
+    {"versao": "2026.12.6", "data": "2026-12-23", "quebra": False,
+     "texto": "Motor llama.cpp b13604 instalado ao lado do b12138, que continua em uso. As medidas da versão nova entram na lista como variantes (cuda-b13604, cpu-b13604) e como a principal do Vulkan."},
     {"versao": "2026.12.5", "data": "2026-12-23", "quebra": False,
      "texto": "Rota nova: GET /api/lista, a lista única de modelos (formato 1), com os cortes da regra de recomendação. /api/fichas continua igual até o Estúdio trocar."},
     {"versao": "2026.12.5", "data": "2026-12-23", "quebra": False,
@@ -112,6 +126,7 @@ _REGRAS = [
     ("todos", "Modelos em teste (em_teste em /api/modelos) são pedidos pelo id, um por vez, e descarregados no fim com /api/descarregar. Eles saem da lista sem aviso de quebra."),
     ("todos", "Ignore os campos que você não conhece: uma instalação pode mandar mais do que o contrato pede."),
     ("todos", "Trate um 409 com código que você não conhece como recusa: não repita antes de tente_em_s, ou de 30 segundos quando ele não vier."),
+    ("todos", "Ao falar com a central e com o servidor de modelos, não siga redirecionamento e não use proxy: a chave iria junto para outro endereço. Um 3xx vale como erro. O urllib, o requests e o httpx fazem as duas coisas se ninguém disser o contrário."),
 ]
 
 PRIORIDADES = [

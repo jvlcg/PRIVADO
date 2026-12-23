@@ -148,6 +148,24 @@ def gasto_meses(quantos: int = 6) -> list[dict]:
     return [{"mes": m, "wh": round(w, 3)} for m, w in soma.items()]
 
 
+class _SemRedirecionamento(urllib.request.HTTPRedirectHandler):
+    """O cofre so fala com servicos desta maquina. Um 3xx e erro, nunca um novo destino: a biblioteca seguiria o
+    redirecionamento levando o cabecalho Authorization, e a chave iria para la."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+# Todo pedido do cofre sai por aqui: sem proxy (nem o do ambiente, nem o do Windows: um pedido a 127.0.0.1 passaria
+# por ele, com a chave) e sem seguir redirecionamento.
+_ABRIDOR = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SemRedirecionamento())
+
+
+def abrir(pedido, timeout: float = 60):
+    """Como urllib.request.urlopen, mas a chave so vai ao endereco pedido."""
+    return _ABRIDOR.open(pedido, timeout=timeout)
+
+
 def chave_api() -> str:
     if os.environ.get("SABIO_CHAVE"):
         return os.environ["SABIO_CHAVE"]
@@ -163,7 +181,7 @@ def http_json(url: str, corpo: dict | None = None, timeout: int = 600) -> dict:
     if url.startswith(LLM) and chave_api():
         cabecalhos["Authorization"] = f"Bearer {chave_api()}"
     req = urllib.request.Request(url, data=dados, headers=cabecalhos)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with abrir(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 
 
@@ -258,7 +276,7 @@ def chat_em_fluxo(corpo: dict, parar: threading.Event | None = None) -> dict:
 
 
 def http_texto(url: str, timeout: int = 60) -> str:
-    with urllib.request.urlopen(url, timeout=timeout) as r:
+    with abrir(url, timeout=timeout) as r:
         return r.read().decode("utf-8", errors="replace")
 
 
@@ -286,7 +304,7 @@ def servidor_ok(url: str) -> bool:
     except OSError:
         return False
     try:
-        urllib.request.urlopen(url, timeout=3)
+        abrir(url, timeout=3).close()
         return True
     except Exception:
         return False
