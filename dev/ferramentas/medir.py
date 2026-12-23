@@ -755,7 +755,7 @@ def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = Fals
         v["ram_pico_mb"] = _ram_pico_mb(processo)
     if proprio or com_mtp:
         v["mtp"] = com_mtp
-    if fios:
+    if fios and not (proprio or limite_mb):  # so quando o motor recebeu --threads
         v["fios"] = fios
     if proprio or limite_mb:
         v["placa_antes_mb"] = antes  # acima de uns 2.500 MB, outro programa ja estava usando a placa
@@ -1133,8 +1133,19 @@ def main() -> int:
     ap.add_argument("--exe", default="", help="outro llama-server.exe (Vulkan, só processador); pede --rotulo")
     ap.add_argument("--dispositivo", default="", help="com --exe e --proprio: a placa a usar (ex.: Vulkan0)")
     ap.add_argument("--rotulo", default="", help="nome com que a medida de --exe é guardada (ex.: vulkan-b11901)")
+    ap.add_argument("--simula", default="", help="com --exe e um --rotulo próprio: o que a medida imita (ex.: \"4 núcleos, só AVX2\"); "
+                                                 "a lista a marca como teto")
     ap.add_argument("--sem-guardar", action="store_true")
     a = ap.parse_args()
+    curto = re.fullmatch(r"(?:cpu|vulkan|cuda)-b\d+(?:-integrada)?", a.rotulo)  # o nome da medida de verdade daquele motor
+    if a.simula and (not a.exe or curto or a.transcricao or a.raciocinio or a.tarefas or a.carimbar):
+        print("--simula só vale com --exe e um --rotulo próprio, que diga o que a medida imita (ex.: cpu-b13604-avx2-4-fios): "
+              "o rótulo curto é o da medida de verdade. Não vale com --transcricao, --raciocinio, --tarefas nem --carimbar.", file=sys.stderr)
+        return 2
+    if curto and a.exe and a.fios and not (a.proprio or a.maquina):  # aqui, menos fios imitam um processador menor
+        print("Com --exe e --fios, o --rotulo precisa dizer os fios (ex.: cpu-b13604-4-fios): o rótulo curto é o da medida de verdade.",
+              file=sys.stderr)
+        return 2
     if a.maquina:
         global MEDIDAS, OUTRA_MAQUINA
         try:
@@ -1205,6 +1216,8 @@ def _medir(a, m: dict, de_busca: bool, saida: dict, salvar) -> int:
         r = fora_do_roteador(m, proprio=a.proprio, provas=a.qualidade, mtp=not a.sem_mtp, mtp_de=a.mtp_de or None,
                              exe=Path(a.exe), dispositivo=a.dispositivo, fios=a.fios or None)
         r |= {"modo": "placa" if a.proprio else "processador", "dispositivo": a.dispositivo or None}
+        if getattr(a, "simula", ""):  # a medida imita uma maquina mais fraca: a velocidade e teto, nao prova
+            r["simula"] = a.simula
         saida[a.rotulo] = r
         salvar(a.modelo, "motores", r, a.rotulo)
         print(json.dumps(saida, ensure_ascii=False, indent=1))

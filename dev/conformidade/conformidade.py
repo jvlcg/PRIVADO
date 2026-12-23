@@ -99,6 +99,8 @@ def _conferir(v, s: dict, raiz: dict, caminho: str, erros: list[str]) -> None:
         erros.append(f"{onde}: {v[:40]!r} não segue o padrão {s['pattern']}")
     if isinstance(v, (int, float)) and not isinstance(v, bool) and "minimum" in s and v < s["minimum"]:
         erros.append(f"{onde}: {v} é menor que {s['minimum']}")
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and "maximum" in s and v > s["maximum"]:
+        erros.append(f"{onde}: {v} é maior que {s['maximum']}")
     if isinstance(v, dict):
         erros += [f"{onde}: falta {campo}" for campo in s.get("required") or [] if campo not in v]
         propriedades, outros = s.get("properties") or {}, s.get("additionalProperties")

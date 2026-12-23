@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -1946,6 +1947,60 @@ class ListaUnica(unittest.TestCase):
         self.assertEqual(self.medida("pequeno", "processador", "cpu-b11901")["motor"], "llama.cpp b11901")
         self.assertNotIn("provas", {k for k, v in self.medida("pequeno", "processador").items() if v})   # sem prova neste jeito
 
+    def test_so_a_medida_do_motor_mais_novo_leva_o_nome_curto(self):
+        # Defeito de 23/12/2026: todo rotulo "-integrada" virava "video-integrado", e o mesmo modelo ficou com duas medidas
+        # de mesmo nome, uma de cada motor. Quem guardava pelo nome perdia uma, sem aviso.
+        med = json.loads(json.dumps(self.MED))
+        motores = med["modelos"]["pequeno"]["motores"]
+        motores["vulkan-b13604-integrada"] = motores["vulkan-b11901-integrada"] | {"leitura_tok_s": 134.6, "geracao_tok_s": 7.2}
+        d = self.lista.montar(self.CAT, self.EST, med, self.PAPEIS)
+        self.assertEqual(self.lista.validar(d), [])
+        medidas = next(m for m in d["modelos"] if m["id"] == "pequeno")["medidas"]
+        nomes = [(e["maquina"], e["jeito"], e["variante"]) for e in medidas]
+        self.assertEqual(len(nomes), len(set(nomes)), nomes)
+        integrado = {e["variante"]: (e["motor"], e["leitura_tok_s"]) for e in medidas if "integra" in str(e["variante"])}
+        self.assertEqual(integrado, {"video-integrado": ("llama.cpp b13604", 134.6), "vulkan-b11901-integrada": ("llama.cpp b11901", 68.9)})
+
+    def test_medida_que_e_teto_nunca_e_a_principal(self):
+        # A recomendacao usa a medida principal (variante nula). Se a imitada tomasse o lugar da de verdade, um modelo
+        # reprovado passaria no corte por uma velocidade que a maquina nao tem.
+        for rotulo, jeito, marca in (("vulkan-b13604", "vulkan", {"simula": "placa mais fraca"}), ("cpu-b13604", "processador", {"fios": 4})):
+            med = json.loads(json.dumps(self.MED))
+            pequeno = med["modelos"]["pequeno"]
+            pequeno.pop("processador")                                             # sem ela, a principal do processador vem dos rotulos
+            pequeno["motores"][rotulo.split("-")[0] + "-b11901"]["geracao_tok_s"] = 8.0
+            pequeno["motores"][rotulo] = {"geracao_tok_s": 20.0, "leitura_tok_s": 90.0, "vram_mb": 0, "contexto": 8192, "quando": "2026-12-23"} | marca
+            d = self.lista.montar(self.CAT, self.EST, med, self.PAPEIS)
+            self.assertEqual(self.lista.validar(d), [])
+            medidas = [e for e in next(m for m in d["modelos"] if m["id"] == "pequeno")["medidas"] if e["jeito"] == jeito]
+            principal = next(e for e in medidas if e["variante"] is None)
+            self.assertEqual((principal["geracao_tok_s"], principal["velocidade_e_teto"]), (8.0, False), rotulo)
+            self.assertEqual([e["velocidade_e_teto"] for e in medidas if e["variante"] == rotulo], [True], rotulo)
+            corte = next(r for r in self.lista.aplicar_cortes(d, "conversa", jeito) if r["id"] == "pequeno")
+            self.assertIs(corte["passa"], False, rotulo)                           # 8 tokens por segundo: abaixo de 10
+
+    def test_fios_so_sao_teto_na_maquina_que_imita(self):
+        # Noutra maquina, os fios da medida sao os que ela usa de verdade: a velocidade e dela. Imitar continua sendo teto.
+        medida = {"geracao_tok_s": 14.0, "leitura_tok_s": 90.0, "vram_mb": 0, "contexto": 8192, "fios": 4, "quando": "2026-12-24"}
+        outra = {"motor": "llama.cpp b13604", "maquina": {"processador": "Processador fraco", "placa": None, "ram_gb": 8},
+                 "modelos": {"pequeno": {"motores": {"cpu-b13604": medida, "cpu-b13604-avx-4-fios": medida | {"simula": "4 fios, só AVX"}},
+                                         "processador_fios": {"2": medida | {"fios": 2}},
+                                         "transcricao": {"processador-3-fios": {"vezes_o_tempo_real": 0.4, "fios": 3, "quando": "2026-12-24"}}}}}
+        d = self.lista.montar(self.CAT, self.EST, self.MED, self.PAPEIS, {"notebook-fraco": outra})
+        self.assertEqual(self.lista.validar(d), [])
+        medidas = next(m for m in d["modelos"] if m["id"] == "pequeno")["medidas"]
+        self.assertEqual({e["variante"]: e["velocidade_e_teto"] for e in medidas if e["maquina"] == "notebook-fraco"},
+                         {None: False, "cpu-b13604-avx-4-fios": True, "2-fios": False, "3-fios": False})
+        self.assertTrue(next(e for e in medidas if e["maquina"] == "laboratorio" and e["variante"] == "4-fios")["velocidade_e_teto"])
+
+    def test_tamanho_do_modelo_vem_tambem_em_numero(self):
+        # O desempate no teto poe o maior primeiro. O texto de "parametros" e para gente; quem compara usa o numero, em bilhoes.
+        em_bilhoes = self.lista.parametros_bi
+        for texto, numero in (("12B", 12.0), ("25.8B (MoE, 4B ativos)", 25.8), ("8B (4B efetivos)", 8.0), ("2B efetivos", 2.0), ("~4B", 4.0),
+                              ("~20M", 0.02), ("1.02T", 1020.0), ("?", None), (None, None), ("", None)):
+            self.assertEqual(em_bilhoes(texto), numero, texto)
+        self.assertEqual((self.por_id["pequeno"]["parametros_bi"], self.por_id["so-conversa"]["parametros_bi"]), (2.0, None))
+
     def test_medida_simulada_vale_como_teto(self):
         limite = self.medida("pequeno", "cuda", "limite-4096")
         self.assertEqual((limite["limite_vram_mb"], limite["velocidade_e_teto"], limite["vram_mb"], limite["grau"]), (4096, True, 1767, 2))
@@ -2018,6 +2073,112 @@ class ListaUnica(unittest.TestCase):
         self.assertEqual(em_uso["modelos"][0]["bytes"], 3098)
         r = self.lista.aplicar_cortes(em_uso, "agente", "cuda")[0]
         self.assertEqual((r["passa"], r["fonte_oficial"], r["pode_ir_no_produto"]), (True, False, False))
+
+    def test_medida_que_imita_maquina_mais_fraca_e_teto_na_lista(self):
+        med = json.loads(json.dumps(self.MED))
+        med["modelos"]["pequeno"]["motores"]["cpu-b13604-avx2-4-fios"] = {
+            "geracao_tok_s": 20.0, "leitura_tok_s": 90.0, "vram_mb": 0, "contexto": 8192, "fios": 4, "simula": "4 núcleos, só AVX2",
+            "modo": "processador", "quando": "2026-12-23"}
+        d = self.lista.montar(self.CAT, self.EST, med, self.PAPEIS)
+        self.assertEqual(self.lista.validar(d), [])
+        e = next(x for x in next(m for m in d["modelos"] if m["id"] == "pequeno")["medidas"] if x["variante"] == "cpu-b13604-avx2-4-fios")
+        self.assertEqual((e["jeito"], e["motor"], e["velocidade_e_teto"], e["simula"], e["fios"]),
+                         ("processador", "llama.cpp b13604", True, "4 núcleos, só AVX2", 4))
+        self.assertFalse(self.medida("pequeno", "vulkan")["velocidade_e_teto"])     # medida de verdade continua sendo prova
+        for rotulo, marca in (("cpu-b13604-avx2", {"simula": "12 fios, só AVX2"}), ("cpu-b13604-4-fios", {"fios": 4})):   # basta uma das duas marcas
+            med["modelos"]["pequeno"]["motores"] = {rotulo: {"geracao_tok_s": 20.0, "vram_mb": 0, "contexto": 8192, "quando": "2026-12-23"} | marca}
+            d = self.lista.montar(self.CAT, self.EST, med, self.PAPEIS)
+            e = next(x for x in next(m for m in d["modelos"] if m["id"] == "pequeno")["medidas"] if x["variante"] == rotulo)
+            self.assertTrue(e["velocidade_e_teto"], rotulo)
+
+    def test_medida_publicada_por_terceiro_e_referencia_e_nunca_medida(self):
+        # Sem outro computador para medir, a lista leva medidas publicadas por terceiros, cada uma com a fonte. Elas dao a
+        # ordem de grandeza numa maquina que o laboratorio nao tem; nao sao prova e nao entram nas medidas nem nos cortes.
+        refs = {"o_que_e": "medidas de terceiros", "lido_em": "2026-12-23", "como_usar": "compare com a medida daqui", "referencias": [
+            {"id": "notebook-2020", "maquina": {"tipo": "notebook", "processador": "Processador de 2020", "nucleos": 6}, "modelo": "pequeno",
+             "arquivo": "google/pequeno-it-gguf (Q4_0)", "mesmo_arquivo": True, "jeito": "processador", "fios": 6, "leitura_tok_s": 87.35,
+             "geracao_tok_s": 17.72, "fonte": {"titulo": "Ficha", "autor": "alguém", "data": "2026-09-29", "url": "https://exemplo.org/ficha"},
+             "conferido": "página lida"},
+            {"id": "faixa", "maquina": {"tipo": "notebook"}, "modelo": "pequeno", "jeito": "vulkan", "geracao_tok_s": [22.38, 26.72],
+             "fonte": {"titulo": "Artigo", "autor": "alguém", "data": "2026-12-11", "url": "https://exemplo.org/artigo"}, "conferido": "página lida"},
+            {"id": "sem-fonte", "maquina": {"tipo": "notebook"}, "modelo": "pequeno", "jeito": "processador", "geracao_tok_s": 99.0,
+             "fonte": {"titulo": "Sem endereço"}, "conferido": "página lida"},
+            {"id": "endereco-estranho", "maquina": {}, "modelo": "pequeno", "jeito": "processador", "geracao_tok_s": 99.0,
+             "fonte": {"titulo": "x", "url": "file:///C:/segredo.txt"}, "conferido": "página lida"},
+            {"id": "jeito-inventado", "maquina": {}, "modelo": "pequeno", "jeito": "celular", "geracao_tok_s": 99.0,
+             "fonte": {"titulo": "x", "url": "https://exemplo.org/celular"}, "conferido": "página lida"},
+            {"id": "jeito-esquecido", "maquina": {}, "modelo": "pequeno", "geracao_tok_s": 99.0,
+             "fonte": {"titulo": "x", "url": "https://exemplo.org/esquecido"}, "conferido": "página lida"},
+            {"id": "a-fonte-nao-diz", "maquina": {"tipo": "desktop", "placa": "Placa de 8 GB"}, "modelo": "pequeno", "jeito": None, "geracao_tok_s": 55.9,
+             "fonte": {"titulo": "Índice", "url": "https://exemplo.org/indice"}, "conferido": "página lida"},
+            {"id": "fala", "maquina": {"tipo": "notebook"}, "modelo": None, "jeito": "processador", "vezes_o_tempo_real": 0.14,
+             "segundos_de_audio": 127, "fonte": {"titulo": "Artigo", "url": "https://exemplo.org/fala"}, "conferido": "página lida"}]}
+        d = self.lista.montar(self.CAT, self.EST, self.MED, self.PAPEIS, referencias=refs)
+        self.assertEqual(self.lista.validar(d), [])
+        r = d["referencias"]
+        self.assertEqual((r["lido_em"], [x["id"] for x in r["itens"]]),                            # sem fonte na internet, fica fora
+                         ("2026-12-23", ["notebook-2020", "faixa", "a-fonte-nao-diz", "fala"]))
+        self.assertIsNone(r["itens"][2]["jeito"])                                                  # a fonte nao diz: nulo, e nunca um palpite
+        self.assertEqual(r["itens"][0]["fonte"]["url"], "https://exemplo.org/ficha")
+        antes = json.dumps(self.d["modelos"], ensure_ascii=False, sort_keys=True)
+        self.assertEqual(json.dumps(d["modelos"], ensure_ascii=False, sort_keys=True), antes)      # nenhuma medida mudou
+        self.assertEqual(self.lista.aplicar_cortes(d, "agente", "processador"), self.lista.aplicar_cortes(self.d, "agente", "processador"))
+        self.assertNotIn("referencias", self.d)                                                    # sem arquivo de referencias, sem a secao
+        ruim = json.loads(json.dumps(d))
+        ruim["referencias"]["itens"][0]["jeito"] = "celular"
+        self.assertTrue(self.lista.validar(ruim))                                                  # o esquema confere a forma
+        for campo in ("vezes_o_tempo_real", "segundos_de_audio", "geracao_com_cabeca_mtp_tok_s", "geracao_no_modo_economia_tok_s"):
+            ruim = json.loads(json.dumps(d))
+            ruim["referencias"]["itens"][3][campo] = "rápido"
+            self.assertTrue(self.lista.validar(ruim), campo)
+
+    def test_referencia_fora_do_esquema_fica_de_fora_e_a_lista_continua_valida(self):
+        # A referencia e um extra: um erro nela nao pode derrubar a lista dos modelos, nem sumir sem ninguem saber.
+        boa = {"id": "boa", "maquina": {"tipo": "notebook"}, "modelo": "pequeno", "jeito": "processador", "geracao_tok_s": 17.72,
+               "fonte": {"titulo": "Ficha", "url": "https://exemplo.org/ficha"}, "conferido": "página lida"}
+        tortas = [{k: v for k, v in boa.items() if k != falta} | ({"id": f"sem-{falta}"} if falta != "id" else {})
+                  for falta in ("id", "maquina", "jeito", "fonte", "conferido")]
+        tortas += [boa | {"id": "sem-titulo", "fonte": {"url": "https://exemplo.org/x"}}, boa | {"id": "numero-em-texto", "geracao_tok_s": "17,7"}, "texto solto"]
+        refs = {"o_que_e": "medidas de terceiros", "lido_em": "23/12/2026", "referencias": [*tortas, boa]}
+        d = self.lista.montar(self.CAT, self.EST, self.MED, self.PAPEIS, referencias=refs)
+        self.assertEqual(self.lista.validar(d), [])
+        self.assertEqual([r["id"] for r in d["referencias"]["itens"]], ["boa"])
+        self.assertNotIn("lido_em", d["referencias"])                              # data fora do formato tambem nao entra
+        recusadas = self.lista.referencias_recusadas(refs)
+        self.assertEqual(len(recusadas), len(tortas))
+        for r in tortas:
+            if isinstance(r, dict) and r.get("id"):
+                self.assertTrue([x for x in recusadas if x.startswith(r["id"] + ": ")], r["id"])
+        self.assertEqual(self.lista.referencias_recusadas({"referencias": [boa]}), [])
+        for torto in (5, True, "texto", {"a": 1}, None):                           # a secao inteira torta: a lista sai sem ela
+            self.assertNotIn("referencias", self.lista.montar(self.CAT, self.EST, self.MED, self.PAPEIS, referencias={"referencias": torto}))
+
+    def test_ao_gerar_a_lista_as_referencias_que_ficam_de_fora_sao_avisadas(self):
+        # Uma virgula a mais em referencias.json tirava todas do retrato que vai para a ponte, sem uma palavra e com codigo 0.
+        import contextlib
+        import io
+        boa = {"id": "boa", "maquina": {"tipo": "notebook"}, "modelo": None, "jeito": "processador", "geracao_tok_s": 17.72,
+               "fonte": {"titulo": "Ficha", "url": "https://exemplo.org/ficha"}, "conferido": "página lida"}
+        certo = {"o_que_e": "medidas de terceiros", "lido_em": "2026-12-23", "referencias": [boa]}
+
+        def avisos(conteudo, esquema=self.lista.ESQUEMA):
+            with tempfile.TemporaryDirectory() as pasta:
+                arquivo = Path(pasta) / "referencias.json"
+                if conteudo is not None:
+                    arquivo.write_text(conteudo if isinstance(conteudo, str) else json.dumps(conteudo), encoding="utf-8")
+                erros = io.StringIO()
+                with mock.patch.object(self.lista, "REFERENCIAS", arquivo), mock.patch.object(self.lista, "ESQUEMA", esquema), \
+                     contextlib.redirect_stderr(erros), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(self.lista.main(["--cortes"]), 0)
+            return erros.getvalue()
+        self.assertEqual(avisos(certo), "")
+        self.assertEqual(avisos(None), "")                                         # sem o arquivo, nada a avisar
+        self.assertIn("não abre", avisos('{"referencias": [,]}'))
+        self.assertIn("referencias", avisos({"itens": [boa]}))                     # a relacao com outro nome
+        self.assertIn("não abre", avisos("[]"))
+        self.assertIn("lido_em", avisos(certo | {"lido_em": "23/12/2026"}))
+        self.assertIn("torta: ", avisos(certo | {"referencias": [boa, {"id": "torta"}]}))
+        self.assertIn("esquema", avisos(certo, Path("nao-existe.schema.json")))    # sem o esquema, a lista sai sem referencias
 
     def test_cortes_eliminam_por_papel_e_por_jeito_de_rodar(self):
         cortes = self.lista.aplicar_cortes
@@ -2103,6 +2264,27 @@ class ListaUnica(unittest.TestCase):
         self.assertTrue(any("modelos[1].medidas[0].jeito" in e for e in erros))
         self.assertEqual(self.lista.validar([]), ["(raiz): deveria ser object"])
 
+    def test_conferidor_entende_todas_as_regras_que_os_esquemas_usam(self):
+        # margem_da_soma tem "maximum": 1, e o conferidor so entendia "minimum": quem escrevesse 2 (de "2 em 30") passava.
+        torta = json.loads(json.dumps(self.d))
+        torta["regras"]["empate"]["margem_da_soma"] = 2
+        self.assertEqual(self.lista.validar(torta), ["regras.empate.margem_da_soma: 2 é maior que 1"])
+        torta["regras"]["empate"]["margem_da_soma"] = 1
+        self.assertEqual(self.lista.validar(torta), [])
+        usadas = set()
+
+        def anda(s):
+            usadas.update(s)
+            for x in [*s.get("properties", {}).values(), *s.get("$defs", {}).values(), s.get("items"), s.get("additionalProperties")]:
+                if isinstance(x, dict):
+                    anda(x)
+        esquemas = sorted(self.lista.ESQUEMA.parent.glob("*.schema.json"))
+        self.assertTrue(esquemas)
+        for arquivo in esquemas:
+            anda(json.loads(arquivo.read_text(encoding="utf-8")))
+        self.assertEqual(usadas - {"$schema", "$id", "title", "description", "$defs", "$ref", "type", "enum", "pattern", "minimum", "maximum",
+                                   "required", "properties", "additionalProperties", "items"}, set())   # regra nova no esquema pede regra nova no conferidor
+
     def test_lista_de_verdade_segue_o_esquema_e_nao_leva_nada_deste_disco(self):
         import contrato
         d = self.lista.montar()
@@ -2132,12 +2314,130 @@ class CatalogoDeVerdade(unittest.TestCase):
         if na_lista:                                                               # so aparece onde o modelo esta baixado
             self.assertEqual(na_lista[0]["uso"], {"prefixo_pergunta": sabio.INSTRUCAO_BUSCA, "prefixo_trecho": ""})
 
-    def test_desempate_combinado_com_o_estudio(self):
-        # Combinado em 23/12/2026: empate pela soma das rodadas, com margem de 2 em 30; com a prova no teto, o maior primeiro.
+    def test_referencias_publicadas_deste_cofre_tem_fonte_e_entram_na_lista(self):
         import lista
-        empate = lista.montar()["regras"]["empate"]
-        self.assertEqual((empate["margem_da_soma"], empate["no_teto"], empate["desempate"]), (0.067, "maior", ["memoria", "velocidade"]))
+        d = lista.montar()
+        itens = (d.get("referencias") or {}).get("itens") or []
+        do_arquivo = json.loads(lista.REFERENCIAS.read_text(encoding="utf-8"))
+        self.assertEqual(lista.referencias_recusadas(do_arquivo), [])
+        self.assertEqual([r["id"] for r in itens], [r["id"] for r in do_arquivo["referencias"]])   # nenhuma se perde no caminho
+        self.assertGreaterEqual(len(itens), 20)
+        self.assertEqual(lista.validar(d), [])
+        ressalva = {"jeito": r"não diz[^.]*\b(CUDA|ROCm)\b", "motor": r"não diz[^.]*\bmotor\b", "arquivo": r"não diz[^.]*\barquivo\b"}
+        for r in itens:
+            for campo, dita in ressalva.items():                                   # nulo so com a ressalva daquele campo
+                if r.get(campo) is None:
+                    self.assertRegex(r.get("nota") or "", dita, f"{r['id']}: {campo}")
+            self.assertTrue(r["fonte"]["url"].startswith("https://"), r["id"])
+            self.assertIn(r["jeito"], ("cuda", "vulkan", "processador", None), r["id"])            # nulo: a fonte nao diz
+            self.assertTrue(r.get("geracao_tok_s") or r.get("leitura_tok_s") or r.get("vezes_o_tempo_real"), r["id"])
+            self.assertRegex(r["fonte"].get("data") or "2026", r"^\d{4}(-\d{2}(-\d{2})?)?$", r["id"])   # inteira, só o mês, só o ano, ou nula
+        self.assertEqual(len({r["id"] for r in itens}), len(itens))
+        ids_da_lista = {m["id"] for m in d["modelos"]}
+        self.assertTrue({r["modelo"] for r in itens if r.get("modelo")} <= {m["id"] for m in __import__("papeis").catalogo().values()})
+        self.assertTrue(any(r.get("mesmo_arquivo") and r["modelo"] in ids_da_lista for r in itens) or not ids_da_lista)
+
+    def test_medidas_deste_cofre_tem_nome_unico_e_a_imitada_nunca_e_prova(self):
+        import lista
+        for m in lista.montar()["modelos"]:
+            nomes = [(e["maquina"], e["jeito"], e["variante"]) for e in m["medidas"]]
+            self.assertEqual(sorted(map(str, nomes)), sorted(map(str, set(nomes))), m["id"])
+            for e in m["medidas"]:
+                if e.get("simula"):
+                    self.assertTrue(e["velocidade_e_teto"] and e["variante"], (m["id"], e["variante"]))
+                if e["variante"] is None:
+                    self.assertFalse(e["velocidade_e_teto"], (m["id"], e["jeito"]))
+
+    def test_desempate_no_teto_sai_da_propria_lista(self):
+        # "maior" e o numero de parametros e "velocidade", a geracao da medida principal. Pelo tamanho do arquivo os dois 12B
+        # nunca empatariam; pela leitura, a ordem deles se inverte no Vulkan.
+        import lista
+        d = lista.montar()
+
+        def velocidade(m):
+            return next((e.get("geracao_tok_s") or 0 for e in m["medidas"] if e["jeito"] == "cuda" and e["variante"] is None), 0)
+        com_nota = [m for m in d["modelos"] if any((e.get("provas") or {}).get("tarefas_do_estudio") for e in m["medidas"])]
+        ordem = sorted(com_nota, key=lambda m: (-m["parametros_bi"], -velocidade(m)))
+        self.assertEqual([m["id"] for m in ordem],                                 # a ordem do catalogo do Estudio
+                         ["gemma-4-26b-a4b-qat", "gemma-4-12b-qat", "gemma-4-12b-qat-google", "gemma-4-e4b", "gemma-4-e2b"])
+        empate = lista.esquema()["$defs"]["regras"]["properties"]["empate"]["properties"]
+        texto = (lista.RAIZ / "docs" / "LISTA-UNICA.md").read_text(encoding="utf-8").split("`regras.empate` diz como desempatar", 1)[1].split("\n## ", 1)[0]
+        for onde, onde_texto in (("esquema", empate["no_teto"]["description"]), ("catálogo", d["regras"]["empate"]["nota"]), ("LISTA-UNICA.md", texto)):
+            self.assertIn("parametros_bi", onde_texto, onde)
+            self.assertIn("geracao_tok_s", onde_texto, onde)
+        # 0,067 de 30 sao 2,01: quem soma 28 ja esta no teto. O texto diz a conta, para os dois lados darem o mesmo resultado.
+        self.assertLess(30 - 28, d["regras"]["empate"]["margem_da_soma"] * 30)
+        self.assertIn("28", texto)
+
+    def test_lista_unica_explica_todo_campo_que_a_lista_traz(self):
+        # O contrato manda ler cada campo em docs\\LISTA-UNICA.md. O texto e o esquema precisam cobrir tudo o que sai.
+        import lista
+        d = lista.montar()
+        texto = (lista.RAIZ / "docs" / "LISTA-UNICA.md").read_text(encoding="utf-8")
+        explicados = set(re.findall(r"`([A-Za-z0-9_]+)`", texto))
+        definicoes = lista.esquema()["$defs"]
+        medidas = [e for m in d["modelos"] for e in m["medidas"]]
+        referencias = d["referencias"]["itens"]
+        partes = {"modelo": (d["modelos"], definicoes["modelo"]),
+                  "arquivo": ([a for m in d["modelos"] for a in m["arquivos"]], definicoes["arquivo"]),
+                  "medida": (medidas, definicoes["medida"]),
+                  "provas": ([e["provas"] for e in medidas if e.get("provas")], definicoes["provas"]),
+                  "tarefas_do_estudio": ([e["provas"]["tarefas_do_estudio"] for e in medidas if (e.get("provas") or {}).get("tarefas_do_estudio")],
+                                         definicoes["provas"]["properties"]["tarefas_do_estudio"]),
+                  "referencia": (referencias, definicoes["referencia"]),
+                  "maquina da referencia": ([r["maquina"] for r in referencias], definicoes["referencia"]["properties"]["maquina"]),
+                  "fonte da referencia": ([r["fonte"] for r in referencias], definicoes["referencia"]["properties"]["fonte"])}
+        for nome, (itens, onde) in partes.items():
+            campos = {c for x in itens for c in x}
+            self.assertEqual(campos - set(onde.get("properties") or {}), set(), f"{nome}: sem lugar no esquema")
+            self.assertEqual(campos - explicados, set(), f"{nome}: sem explicação em LISTA-UNICA.md")
+        for arquivo in ("modelos.json", "estado.json", "medidas.json", "medidas-APELIDO.json", "referencias.json", "papeis.json"):
+            self.assertIn(arquivo, texto.split("\n## ", 1)[0], "de onde a lista sai")
+
+    def test_contrato_descreve_todo_campo_do_topo_da_lista(self):
+        import contrato
+        import lista
+        campos = set(lista.montar())
+        self.assertIn("referencias", campos)
+        for perfil in ("laboratorio", "bolso"):
+            rota = next(r for r in contrato.rotas(perfil) if r["rota"] == "/api/lista")
+            self.assertEqual(campos - set(rota["resposta"]), {"referencias"}, perfil)   # so o campo opcional fica fora da resposta,
+            self.assertIn("referencias", rota["nota"], perfil)                          # e a nota fala dele
+
+    def test_faixas_de_pc_sem_estimativa_e_com_fonte_conferida(self):
+        # O documento das faixas nao usa numero estimado. Todo endereco citado nele esta em catalogo\\referencias.json, com
+        # a ressalva da fonte e quanto da pagina foi lido.
+        raiz = Path(__file__).resolve().parents[2]
+        arquivo = raiz / "docs" / "FAIXAS-DE-PC.md"
+        self.assertTrue(arquivo.is_file())
+        texto = arquivo.read_text(encoding="utf-8")
+        self.assertNotRegex(texto.lower(), r"estimad|estimativa")
+        resumo = texto.split("## Resumo", 1)[1].split("\n## ", 1)[0]
+        linhas = [[c.strip() for c in l.strip().strip("|").split("|")] for l in resumo.splitlines() if l.startswith("|")][2:]
+        self.assertGreaterEqual(len(linhas), 8)
+        for faixa, *_, base in linhas:
+            self.assertRegex(base.lower(), r"medido|publicado", faixa)                 # imitacao da teto; sozinha nao basta
+        fontes = {r["fonte"]["url"] for r in json.loads((raiz / "catalogo" / "referencias.json").read_text(encoding="utf-8"))["referencias"]}
+        citados = set(re.findall(r"\]\((https?://[^)\s]+)\)", texto))
+        self.assertGreaterEqual(len(citados), 10)
+        self.assertEqual(citados - fontes, set())
+
+    def test_desempate_combinado_com_o_estudio(self):
+        # Combinado em 23/12/2026: empate pela soma das rodadas, com margem de 2 em 30; com a prova no teto, o maior
+        # primeiro e, do mesmo tamanho, o mais rapido (os dois 12B tem o mesmo tamanho).
+        import lista
+        d = lista.montar()
+        empate = d["regras"]["empate"]
+        self.assertEqual((empate["margem_da_soma"], empate["no_teto"], empate["desempate"]),
+                         (0.067, ["maior", "velocidade"], ["memoria", "velocidade"]))
         self.assertEqual(round(empate["margem_da_soma"] * 30), 2)
+        self.assertEqual(lista.validar(d), [])
+        import contrato                                                            # quem lia o texto precisa ler a lista
+        self.assertTrue([m for m in contrato.MUDANCAS if m["quebra"] and "no_teto" in m["texto"] and m["versao"] > "2026.12.6"])
+        for errado in ("maior", ["mais-bonito"]):                                  # texto solto era o formato da 2026.12.6
+            torta = json.loads(json.dumps(d))
+            torta["regras"]["empate"]["no_teto"] = errado
+            self.assertTrue(lista.validar(torta), errado)
 
 
 class _Anotador(BaseHTTPRequestHandler):
@@ -2338,6 +2638,83 @@ class MedidasDaEtapaUm(unittest.TestCase):
         self.assertEqual(secoes(processador=True, limite="4096"), ["processador", "limite_vram"])
         with self.assertRaises(AssertionError):                                    # sem opcao nenhuma, a medida e a do servidor de modelos
             secoes()
+
+    def test_medida_que_imita_maquina_mais_fraca_diz_o_que_imita(self):
+        # Sem outro computador para medir, o laboratorio imita um: menos fios e so as instrucoes de um processador
+        # antigo. A medida guarda o que imitou ("simula"), para a lista marcar que a velocidade e teto, nao prova.
+        import argparse
+        m = self.medir
+        guardadas = []
+        a = argparse.Namespace(modelo="x", exe=sys.executable, rotulo="cpu-b13604-avx2-4-fios", simula="4 núcleos, só AVX2",
+                               proprio=False, sem_placa=False, processador=True, fios=4, limite="", qualidade=False, sem_mtp=False,
+                               mtp_de="", dispositivo="")
+        with mock.patch.object(m, "fora_do_roteador", return_value={"geracao_tok_s": 20.0, "fios": 4}) as fora, mock.patch("builtins.print"):
+            m._medir(a, {"id": "x", "tipo": "leve"}, False, {}, lambda modelo, secao, dados, nome=None: guardadas.append((secao, nome, dados)))
+        self.assertEqual(fora.call_args.kwargs["fios"], 4)
+        secao, nome, dados = guardadas[0]
+        self.assertEqual((secao, nome, dados["simula"], dados["fios"]), ("motores", "cpu-b13604-avx2-4-fios", "4 núcleos, só AVX2", 4))
+
+    def test_simula_sem_motor_proprio_ou_com_nome_de_medida_principal_e_recusado(self):
+        # Sem --exe, --simula era ignorado calado: quem pediu achava que a medida tinha saido marcada. Com o rotulo da medida
+        # principal (cpu-b13604), a imitada apagaria a medida de verdade guardada com esse nome.
+        import contextlib
+        import io
+        m = self.medir
+        nao_pode = AssertionError("mediu mesmo assim")
+        com_motor = ["--exe", sys.executable, "--rotulo", "cpu-b13604-avx", "--simula", "só AVX"]
+        for argumentos in (["--processador", "--fios", "4", "--simula", "4 núcleos"],
+                           ["--exe", sys.executable, "--rotulo", "cpu-b13604", "--simula", "4 núcleos"],
+                           ["--exe", sys.executable, "--rotulo", "vulkan-b13604", "--proprio", "--simula", "placa menor"],
+                           ["--transcricao", "--processador", *com_motor],         # estes caminhos nao usam o motor de --exe
+                           ["--raciocinio", *com_motor], ["--tarefas", "tarefas.json", *com_motor], ["--carimbar", *com_motor]):
+            erros = io.StringIO()
+            with mock.patch.object(sys, "argv", ["medir.py", "gemma-4-e2b", *argumentos]), mock.patch.object(m, "fora_do_roteador", side_effect=nao_pode), \
+                 mock.patch.object(m, "transcricao", side_effect=nao_pode), mock.patch.object(m, "carimbar_motor", side_effect=nao_pode), \
+                 mock.patch.object(m, "importar_tarefas", side_effect=nao_pode), \
+                 mock.patch.object(m, "placa_reservada", side_effect=nao_pode), contextlib.redirect_stderr(erros):
+                self.assertEqual(m.main(), 2, argumentos)
+            self.assertIn("--simula", erros.getvalue())
+        self.assertFalse(self.arquivo.exists())                                    # nada foi guardado
+
+    def test_menos_fios_com_o_nome_da_medida_principal_so_noutra_maquina(self):
+        # Aqui, medir com menos fios imita um processador menor: com o rotulo curto, a imitada apagaria a medida de verdade.
+        # Noutra maquina, sao os fios que ela usa, e a medida e mesmo a principal de la.
+        import contextlib
+        import io
+        m = self.medir
+        curto = ["--processador", "--exe", sys.executable, "--rotulo", "cpu-b13604", "--fios", "4"]
+
+        def rodar(*argumentos):
+            erros, medida = io.StringIO(), mock.Mock(return_value={"geracao_tok_s": 14.1, "fios": 4})
+            with mock.patch.object(sys, "argv", ["medir.py", "gemma-4-e2b", "--sem-guardar", *argumentos]), mock.patch.object(m, "fora_do_roteador", medida), \
+                 mock.patch.object(m, "OUTRA_MAQUINA", False), mock.patch.object(m, "MEDIDAS", self.arquivo), \
+                 mock.patch("builtins.print", lambda *a, file=None, **k: erros.write(" ".join(map(str, a))) if file is sys.stderr else None):
+                return m.main(), medida.call_count, erros.getvalue()
+        codigo, medidas, erro = rodar(*curto)
+        self.assertEqual((codigo, medidas), (2, 0))
+        self.assertIn("--fios", erro)
+        self.assertEqual(rodar(*curto, "--maquina", "notebook-fraco")[:2], (0, 1))
+        self.assertEqual(rodar("--processador", "--exe", sys.executable, "--rotulo", "cpu-b13604-4-fios", "--fios", "4")[:2], (0, 1))
+        self.assertEqual(rodar("--processador", "--exe", sys.executable, "--rotulo", "cpu-b13604")[:2], (0, 1))
+
+    def test_fios_so_sao_guardados_quando_foram_passados_ao_motor(self):
+        # Na placa (--proprio) o motor nao recebe --threads: guardar "fios" faria a medida cheia da placa sair como teto.
+        import contextlib
+        m = self.medir
+        pedidos = []
+
+        @contextlib.contextmanager
+        def servidor(modelo, extra, contexto=None, exe=None):
+            pedidos.append(extra)
+            yield "http://x", "k", None, 1.0
+        with mock.patch.object(m, "servidor_temporario", servidor), mock.patch.object(m, "velocidade", side_effect=lambda *a: {"geracao_tok_s": 1.0}), \
+             mock.patch.object(m, "vram_mb", return_value=100), mock.patch.object(m, "tem_placa", return_value=True), \
+             mock.patch.object(m, "_ram_pico_mb", return_value=1), mock.patch.object(m, "no_roteador", return_value=[]), \
+             mock.patch.object(m, "argumentos_proprios", return_value=([], 32768, False)):
+            no_processador = m.fora_do_roteador({"id": "x", "tipo": "leve"}, fios=4)
+            na_placa = m.fora_do_roteador({"id": "x", "tipo": "leve"}, proprio=True, fios=4)
+        self.assertEqual((no_processador.get("fios"), "--threads" in pedidos[0]), (4, True))
+        self.assertEqual((na_placa.get("fios"), "--threads" in pedidos[1]), (None, False))
 
     def test_noutra_maquina_nada_fala_com_a_central_nem_leva_a_chave(self):
         # Com o SSD ligado num PC emprestado, as portas 8070 e 8080 de la nao sao do cofre: quem escutar nelas nao pode

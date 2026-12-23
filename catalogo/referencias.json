@@ -1,0 +1,1883 @@
+{
+ "o_que_e": "Medidas publicadas por terceiros, lidas em 23/12/2026. Não são medidas do laboratório e não são prova: servem para dar a ordem de grandeza numa máquina que o laboratório não tem. Cada fonte mede de um jeito, com arquivo, motor e pergunta diferentes.",
+ "lido_em": "2026-12-23",
+ "anotacoes": "O ano, o número de núcleos, as instruções de cada processador e a memória de cada placa são anotação do laboratório, pela ficha do fabricante, quando a fonte não diz. Onde a geração vem como dois números, é a faixa do menor ao maior que a fonte mediu. Onde o jeito de rodar, o motor ou o arquivo é nulo, a fonte não disse. Onde a data é nula, a página não tem data ou é uma tabela que muda. Três dos autores têm um aplicativo de IA ou de transcrição: a GreenCube e a HoshimonoDesign vendem o delas; o da Atomic Chat é gratuito. Dez itens vêm de uma cópia do índice da GreenCube, com o endereço de origem e a licença em fonte. Em 23/12/2026 a origem mostrava outra versão, sem a tabela por computador.",
+ "como_usar": "Compare com a medida do laboratório do mesmo modelo e do mesmo jeito de rodar. O que vale para uma máquina é a medida feita nela.",
+ "referencias": [
+  {
+   "id": "i7-10750h-e2b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "Intel Core i7-10750H",
+    "ano": 2020,
+    "nucleos": 6,
+    "instrucoes": "AVX2"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "google/gemma-4-E2B-it-qat-q4_0-gguf (Q4_0, 3,35 GB)",
+   "mesmo_arquivo": true,
+   "jeito": "processador",
+   "fios": 6,
+   "motor": "llama.cpp f95b0d9",
+   "como": "llama-bench, 512 tokens lidos e 128 gerados, média de quatro passadas",
+   "leitura_tok_s": 87.35,
+   "geracao_tok_s": 17.72,
+   "nota": "O mesmo arquivo do Google que o cofre usa. Com o arquivo refeito pelo autor: 87,14 e 18,84. A fonte não diz quanta RAM o notebook tem.",
+   "fonte": {
+    "titulo": "gemma-4-E2B-it-qat-q4_0-exact-gguf (ficha do modelo)",
+    "autor": "xbill9",
+    "data": "2026-09-29",
+    "url": "https://huggingface.co/xbill9/gemma-4-E2B-it-qat-q4_0-exact-gguf"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "i7-1360p-e2b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "Intel Core i7-1360P",
+    "ano": 2023,
+    "nucleos": 12,
+    "instrucoes": "AVX2",
+    "ram": "LPDDR5-5200"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "xbill9/gemma-4-E2B-it-qat-q4_0-exact-gguf (Q4_0 refeito por terceiro, 2,6 GB)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "fios": 4,
+   "motor": "llama.cpp 7182ef71e",
+   "como": "llama-bench (128 gerados) e llama-server (leitura de 512 tokens), três passadas por perfil de energia",
+   "leitura_tok_s": 96.44,
+   "geracao_tok_s": [
+    22.04,
+    26.72
+   ],
+   "geracao_no_modo_economia_tok_s": [
+    14.4,
+    21.9
+   ],
+   "nota": "Geração com 4 fios nos perfis equilibrado e desempenho; 4 fios foi o melhor em oito de nove passadas (na outra, 8 fios deram 22,38), e com 16 fios caiu para 8,78 no equilibrado. Leitura: mediana de três, no perfil desempenho; no equilibrado, 75. Na tomada, com o navegador aberto. A fonte não diz quanta RAM o notebook tem.",
+   "fonte": {
+    "titulo": "Gemma 4 E2B on an Intel Iris Xe Laptop at Every Power Profile",
+    "autor": "xbill",
+    "data": "2026-12-11",
+    "url": "https://dev.to/gde/gemma-4-e2b-on-an-intel-iris-xe-laptop-at-every-power-profile-1lo2"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "i5-1335u-e2b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "Intel Core i5-1335U",
+    "ano": 2023,
+    "nucleos": 10,
+    "instrucoes": "AVX2",
+    "ram": "8 GB LPDDR5-5200"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "xbill9/gemma-4-E2B-it-qat-q4_0-exact-gguf (Q4_0 refeito por terceiro, 2,6 GB)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "fios": 12,
+   "motor": "llama.cpp 7182ef71e",
+   "como": "llama-bench, 512 lidos e 128 gerados, três repetições",
+   "leitura_tok_s": 98.34,
+   "geracao_tok_s": 25.98,
+   "nota": "Notebook de 8 GB (o sistema enxerga 5,5 GB). Com 4 fios: 76,81 e 22,12. No perfil equilibrado a geração cai de 26,90 para 21,43.",
+   "fonte": {
+    "titulo": "Gemma 4 E2B on an Intel Iris Xe Laptop: Vulkan, SYCL, OpenVINO or the CPU?",
+    "autor": "xbill",
+    "data": "2026-12-02",
+    "url": "https://dev.to/gde/gemma-4-e2b-on-an-intel-iris-xe-laptop-vulkan-sycl-openvino-or-the-cpu-437f"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "i5-1235u-e2b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "Intel Core i5-1235U",
+    "ano": 2022,
+    "nucleos": 10,
+    "instrucoes": "AVX2",
+    "ram": "8 GB LPDDR4X-4267"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "xbill9/gemma-4-E2B-it-qat-q4_0-exact-gguf (Q4_0 refeito por terceiro, 2,6 GB)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "fios": 12,
+   "motor": "llama.cpp 7182ef71e",
+   "como": "llama-bench, 512 lidos e 128 gerados",
+   "leitura_tok_s": 68.5,
+   "geracao_tok_s": 22.08,
+   "nota": "O perfil de energia não foi anotado pelo autor.",
+   "fonte": {
+    "titulo": "Gemma 4 E2B on an Intel Iris Xe Laptop: Vulkan, SYCL, OpenVINO or the CPU?",
+    "autor": "xbill",
+    "data": "2026-12-02",
+    "url": "https://dev.to/gde/gemma-4-e2b-on-an-intel-iris-xe-laptop-vulkan-sycl-openvino-or-the-cpu-437f"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "r5-7530u-e2b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "AMD Ryzen 5 7530U",
+    "ano": 2023,
+    "nucleos": 6,
+    "instrucoes": "AVX2",
+    "ram": "8 GB"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "xbill9/gemma-4-E2B-it-qat-q4_0-exact-gguf (Q4_0 refeito por terceiro, 2,6 GB)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "fios": 6,
+   "motor": "llama.cpp 7182ef71e (build 11699)",
+   "como": "llama-bench, 512 lidos e 128 gerados, cinco repetições",
+   "leitura_tok_s": 112.89,
+   "geracao_tok_s": 25.68,
+   "nota": "Com 12 fios: 118,20 e 21,37.",
+   "fonte": {
+    "titulo": "Gemma 4 E2B on a Laptop's Integrated Radeon GPU with llama.cpp Vulkan and a Speculative Drafter",
+    "autor": "xbill",
+    "data": "2026-12-02",
+    "url": "https://dev.to/gde/gemma-4-e2b-on-a-laptops-integrated-radeon-gpu-with-llamacpp-vulkan-and-a-speculative-drafter-nif"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "r5-4600h-e2b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "AMD Ryzen 5 4600H",
+    "ano": 2020,
+    "nucleos": 6,
+    "instrucoes": "AVX2"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "Ollama gemma4:e2b (7,2 GB no disco)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "motor": "Ollama 0.23.1",
+   "como": "um pedido só, cerca de 60 tokens gerados",
+   "geracao_tok_s": 17,
+   "nota": "Número de rodadas não informado.",
+   "fonte": {
+    "titulo": "I put Ollama on a 4 GB mobile GPU and got 2.5x: here's the VRAM math",
+    "autor": "Vasyl (mrviduus)",
+    "data": "2026-05-13",
+    "url": "https://dev.to/mrviduus/i-put-ollama-on-a-4-gb-mobile-gpu-and-got-25-heres-the-vram-math-3mhk"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "athlon-3000g-e2b",
+   "maquina": {
+    "tipo": "desktop",
+    "processador": "AMD Athlon 3000G",
+    "ano": 2019,
+    "nucleos": 2,
+    "instrucoes": "AVX2",
+    "ram": "WSL limitado a 5 GB"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf (Unsloth)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "fios": 3,
+   "motor": "llama.cpp (versão não anotada pelo autor)",
+   "como": "llama-server, contexto de 2048; teste exploratório, não controlado",
+   "geracao_tok_s": [
+    5.0,
+    6.6
+   ],
+   "nota": "Com 3 fios e pergunta curta, de 5,9 a 6,6; com 2 fios, 4,6. Nos testes com documento, de mil a 1,5 mil tokens, de 5,0 a 5,3: neles a fonte não repete o número de fios, e o de 5,3 usou contexto de 4.096. O autor diz que mudou mais de um ajuste por vez. A leitura não foi medida.",
+   "fonte": {
+    "titulo": "Benchmarking Gemma 4 E2B on CPU with llama.cpp: A Practical Local AI Experiment",
+    "autor": "hardyweb",
+    "data": "2026-10-09",
+    "url": "https://dev.to/hardyweb/benchmarking-gemma-4-e2b-on-cpu-with-llamacpp-a-practical-local-ai-experiment-56nb"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "i5-6400-e2b",
+   "maquina": {
+    "tipo": "desktop",
+    "processador": "Intel Core i5-6400",
+    "ano": 2015,
+    "nucleos": 4,
+    "instrucoes": "AVX2",
+    "ram": "24 GB",
+    "placa": "GTX 950 de 2 GB"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "Ollama gemma4:e2b (7,2 GB no disco)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "motor": "Ollama 0.23.2",
+   "como": "ajustes padrão, quatro rodadas por pergunta, com aquecimento",
+   "geracao_tok_s": [
+    6.46,
+    6.91
+   ],
+   "nota": "O Ollama pôs uma parte do modelo na placa de 2 GB (uso médio de 12%; a fonte não diz quantas camadas). Num PC igual sem placa o número pode ser menor. Memória do sistema durante o uso: média de 6,3 GB e pico de 6,9 GB.",
+   "fonte": {
+    "titulo": "Old PC vs New AI: Can a 2015 desktop actually run Gemma 4? 2B vs 4B benchmark",
+    "autor": "Daniel Balcarek (gramli)",
+    "data": "2026-05-14",
+    "url": "https://dev.to/gramli/old-pc-vs-new-ai-can-a-2015-desktop-actually-run-gemma-4-2b-vs-4b-benchmark-2eg6"
+   },
+   "conferido": "página inteira; os números, em duas leituras separadas"
+  },
+  {
+   "id": "i5-6400-e4b",
+   "maquina": {
+    "tipo": "desktop",
+    "processador": "Intel Core i5-6400",
+    "ano": 2015,
+    "nucleos": 4,
+    "instrucoes": "AVX2",
+    "ram": "24 GB",
+    "placa": "GTX 950 de 2 GB"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "Ollama gemma4:e4b (9,6 GB no disco)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "motor": "Ollama 0.23.2",
+   "como": "ajustes padrão, quatro rodadas por pergunta, com aquecimento",
+   "geracao_tok_s": [
+    5.03,
+    5.04
+   ],
+   "nota": "Também com uma parte na placa de 2 GB (uso médio de 13%). Memória do sistema durante o uso: média de 8,9 GB e pico de 9,8 GB.",
+   "fonte": {
+    "titulo": "Old PC vs New AI: Can a 2015 desktop actually run Gemma 4? 2B vs 4B benchmark",
+    "autor": "Daniel Balcarek (gramli)",
+    "data": "2026-05-14",
+    "url": "https://dev.to/gramli/old-pc-vs-new-ai-can-a-2015-desktop-actually-run-gemma-4-2b-vs-4b-benchmark-2eg6"
+   },
+   "conferido": "página inteira; os números, em duas leituras separadas"
+  },
+  {
+   "id": "i7-10750h-e4b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "Intel Core i7-10750H",
+    "ano": 2020,
+    "nucleos": 6,
+    "instrucoes": "AVX2"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "xbill9/gemma-4-E4B-it-qat-q4_0-exact-gguf (Q4_0 refeito por terceiro)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "motor": "llama.cpp f95b0d9",
+   "como": "um pedido por vez; o arquivo só dá o pico de tokens gerados por segundo",
+   "geracao_tok_s": 8,
+   "nota": "O resumo do autor não traz a leitura nem os ajustes. A fonte não diz quanta RAM o notebook tem.",
+   "fonte": {
+    "titulo": "gemma4-dev, benchmarks/ROLLUP.md",
+    "autor": "xbill9",
+    "data": "2026-09-30",
+    "url": "https://github.com/xbill9/gemma4-dev/blob/main/benchmarks/ROLLUP.md"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "i7-10750h-e2b-outro-autor",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "Intel Core i7-10750H",
+    "ano": 2020,
+    "nucleos": 6,
+    "instrucoes": "AVX2"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "google/gemma-4-E2B-it-qat-q4_0-gguf (Q4_0, 3,35 GB)",
+   "mesmo_arquivo": true,
+   "jeito": "processador",
+   "motor": "llama.cpp (versão não informada)",
+   "como": "1.024 tokens lidos e 256 gerados, média de cinco rodadas, metade dos fios",
+   "leitura_tok_s": 71.26,
+   "geracao_tok_s": [
+    17.82,
+    20.48
+   ],
+   "nota": "O mesmo arquivo do Google que o cofre usa. Um segundo autor, no mesmo processador, chegou perto do primeiro. O número menor é a 2,6 GHz; o maior, perto de 3,4 GHz (leitura de 84).",
+   "fonte": {
+    "titulo": "Taking a look at Gemma 4 E2B (QAT)",
+    "autor": "pt13762104",
+    "data": "2026-06-06",
+    "url": "https://pt13762104.github.io/2026/06/06/taking-a-look-at-gemma-4-e2b-qat/"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "i5-1340p-e2b-motor-de-dezembro",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "Intel Core i5-1340P",
+    "ano": 2023,
+    "nucleos": 12,
+    "instrucoes": "AVX2",
+    "ram": "8 GB"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "xbill9/gemma-4-E2B-it-qat-q4_0-exact-gguf (Q4_0 refeito por terceiro, 2,6 GB)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "fios": 8,
+   "motor": "llama.cpp 18e1bd7 (20/12/2026)",
+   "como": "llama-bench, 512 tokens lidos e 128 gerados, três repetições, perfil desempenho",
+   "leitura_tok_s": 370,
+   "geracao_tok_s": 20.4,
+   "nota": "Com o motor de 16/10/2026 (7182ef7), o mesmo notebook lia a 83 e gerava 18,9. Uma pergunta de 2 mil tokens espera 11,8 s. O navegador estava aberto e a memória, no limite. Em Linux.",
+   "fonte": {
+    "titulo": "One llama.cpp Commit Makes Gemma 4 E2B Read Prompts 2.59x Faster on an Intel Iris Xe",
+    "autor": "xbill",
+    "data": "2026-12-21",
+    "url": "https://dev.to/gde/one-llamacpp-commit-makes-gemma-4-e2b-read-prompts-259x-faster-on-an-intel-iris-xe-15g7"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "ultra5-125u-e2b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "Intel Core Ultra 5 125U",
+    "ram": "16 GB"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "arquivo do aplicativo da fonte (2,6 GB)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "motor": null,
+   "como": "pergunta padrão da fonte",
+   "geracao_tok_s": [
+    14,
+    18
+   ],
+   "nota": "A fonte não diz o motor nem quantas rodadas fez.",
+   "fonte": {
+    "titulo": "GreenCube Local AI Index (cópia no wpnews.pro)",
+    "autor": "GreenCube, que vende um aplicativo de IA local",
+    "data": "2026-12-09",
+    "url": "https://wpnews.pro/news/greencube-local-ai-index-llm-speeds-across-185-gpus-and-10-home-pcs",
+    "origem": "https://greencube.app/local-ai-index",
+    "licenca": "CC BY 4.0"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "ultra5-125u-e4b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "Intel Core Ultra 5 125U",
+    "ram": "16 GB"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "arquivo do aplicativo da fonte (4,2 GB)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "motor": null,
+   "como": "tabela da fonte, no mesmo notebook do E2B",
+   "geracao_tok_s": [
+    8,
+    10
+   ],
+   "nota": "Fica no limite do corte de 10. A fonte não diz o motor; diz que o notebook não tem placa de vídeo. O modelo do processador vem do índice da mesma empresa.",
+   "fonte": {
+    "titulo": "Gemma 4 requirements: what PC you need to run it locally",
+    "autor": "Hector Gras (GreenCube, que vende um aplicativo de IA local)",
+    "data": "2026-11-30",
+    "url": "https://blog.greencube.app/blog/gemma-4-requirements"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "notebook-8gb-iris-xe-e2b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "Intel com vídeo Iris Xe (a fonte não diz qual)",
+    "ram": "8 GB"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "arquivo do aplicativo da fonte (2,6 GB)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "motor": null,
+   "como": "conversas de verdade, pelo registro do aplicativo da fonte",
+   "geracao_tok_s": [
+    5.3,
+    7.3
+   ],
+   "nota": "Abaixo do corte de 10. É o único número de uso real num PC de 8 GB. A fonte não diz o motor.",
+   "fonte": {
+    "titulo": "GreenCube Local AI Index (cópia no wpnews.pro)",
+    "autor": "GreenCube, que vende um aplicativo de IA local",
+    "data": "2026-12-09",
+    "url": "https://wpnews.pro/news/greencube-local-ai-index-llm-speeds-across-185-gpus-and-10-home-pcs",
+    "origem": "https://greencube.app/local-ai-index",
+    "licenca": "CC BY 4.0"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "iris-xe-i5-1340p-e2b-motor-de-dezembro",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "Intel Core i5-1340P",
+    "ano": 2023,
+    "placa": "Intel Iris Xe (integrada)",
+    "ram": "8 GB"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "xbill9/gemma-4-E2B-it-qat-q4_0-exact-gguf (Q4_0 refeito por terceiro, 2,6 GB)",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp 18e1bd7 (20/12/2026), Mesa 26.3",
+   "como": "llama-bench, 512 tokens lidos e 128 gerados, duas passadas de três repetições, atenção rápida desligada, perfil desempenho",
+   "leitura_tok_s": 1166,
+   "geracao_tok_s": 19.6,
+   "nota": "Com o motor de 16/10/2026 (7182ef7), a mesma integrada lia a 387 e gerava 18,5. Uma pergunta de 2 mil tokens espera 2,6 s (10 s com o motor de outubro; 11,8 s só no processador). O motor que o cofre usa, de 05/11/2026, já tem a mudança que a fonte mediu. Em Linux.",
+   "fonte": {
+    "titulo": "One llama.cpp Commit Makes Gemma 4 E2B Read Prompts 2.59x Faster on an Intel Iris Xe",
+    "autor": "xbill",
+    "data": "2026-12-21",
+    "url": "https://dev.to/gde/one-llamacpp-commit-makes-gemma-4-e2b-read-prompts-259x-faster-on-an-intel-iris-xe-15g7"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "radeon-780m-e4b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "AMD Ryzen 7 250",
+    "nucleos": 8,
+    "placa": "AMD Radeon 780M (integrada, 4 GB reservados)",
+    "ram": "16 GB DDR5"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "gemma-4-E4B-it-qat-UD-Q4_K_XL (Unsloth, 3,91 GiB)",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp 1aa2954bd (build 11073)",
+   "como": "llama-bench, 512 tokens lidos e 128 gerados, três repetições",
+   "leitura_tok_s": 509.86,
+   "geracao_tok_s": 13.93,
+   "nota": "Passa do corte de 10 sem placa dedicada. Com 8 mil tokens já na conversa: 407 e 12,9. Ocupa cerca de 5,1 GB da memória do PC. Em Linux.",
+   "fonte": {
+    "titulo": "Gemma 4 E4B on Radeon 780M: Local Reasoning Benchmark",
+    "autor": "Chetan (Chetan0246)",
+    "data": "2026",
+    "url": "https://github.com/Chetan0246/gemma4-e4b--benchmark-results"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "iris-xe-i7-1360p-e2b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "Intel Core i7-1360P",
+    "ano": 2023,
+    "placa": "Intel Iris Xe (integrada)",
+    "ram": "LPDDR5-5200"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "xbill9/gemma-4-E2B-it-qat-q4_0-exact-gguf (Q4_0 refeito por terceiro, 2,6 GB)",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp 7182ef71e, Mesa 26.3",
+   "como": "llama-bench (128 gerados) e llama-server (leitura de 512 tokens), atenção rápida desligada",
+   "leitura_tok_s": 362.85,
+   "geracao_tok_s": [
+    24.94,
+    26.32
+   ],
+   "nota": "No mesmo notebook o processador lê a 96 e gera de 22 a 27. Um pedido de 2.048 tokens leva 5,6 s na integrada e 20,5 s no processador. Com a atenção rápida ligada a integrada fica mais lenta. Em Linux; no Windows não foi medido.",
+   "fonte": {
+    "titulo": "Gemma 4 E2B on an Intel Iris Xe Laptop at Every Power Profile",
+    "autor": "xbill",
+    "data": "2026-12-11",
+    "url": "https://dev.to/gde/gemma-4-e2b-on-an-intel-iris-xe-laptop-at-every-power-profile-1lo2"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "iris-xe-i5-1335u-e2b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "Intel Core i5-1335U",
+    "ano": 2023,
+    "placa": "Intel Iris Xe (integrada)",
+    "ram": "8 GB LPDDR5-5200"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "xbill9/gemma-4-E2B-it-qat-q4_0-exact-gguf (Q4_0 refeito por terceiro, 2,6 GB)",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp 7182ef71e, Mesa 26.2",
+   "como": "llama-bench, 512 lidos e 128 gerados, atenção rápida desligada",
+   "leitura_tok_s": 359.78,
+   "geracao_tok_s": 20.65,
+   "nota": "Em três notebooks Intel de 13ª geração a integrada leu de 3,66 a 5,22 vezes mais rápido que o processador e gerou de 0,77 a 1,18 vez. Com a cabeça MTP ficou mais lenta (0,97 e 0,77 vez); no processador, 1,10 vez em código e 0,81 em texto.",
+   "fonte": {
+    "titulo": "Gemma 4 E2B on an Intel Iris Xe Laptop: Vulkan, SYCL, OpenVINO or the CPU?",
+    "autor": "xbill",
+    "data": "2026-12-02",
+    "url": "https://dev.to/gde/gemma-4-e2b-on-an-intel-iris-xe-laptop-vulkan-sycl-openvino-or-the-cpu-437f"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "radeon-r5-7530u-e2b",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "AMD Ryzen 5 7530U",
+    "ano": 2023,
+    "placa": "AMD Radeon (integrada, 2 GB reservados)",
+    "ram": "8 GB"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "xbill9/gemma-4-E2B-it-qat-q4_0-exact-gguf (Q4_0 refeito por terceiro, 2,6 GB)",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp 7182ef71e (build 11699), Mesa 26.2",
+   "como": "llama-bench, 512 lidos e 128 gerados, cinco repetições",
+   "leitura_tok_s": 348.18,
+   "geracao_tok_s": 32.37,
+   "geracao_com_cabeca_mtp_tok_s": 40.6,
+   "nota": "Com a cabeça MTP (2 tokens adiantados): 1,32 vez em seis pedidos, e 1,49 vez numa prova longa de contas. O 40,6 é a média dos seis pedidos, e não do llama-bench: nesse teste, sem a cabeça, foram 30,8. Em Linux.",
+   "fonte": {
+    "titulo": "Gemma 4 E2B on a Laptop's Integrated Radeon GPU with llama.cpp Vulkan and a Speculative Drafter",
+    "autor": "xbill",
+    "data": "2026-12-02",
+    "url": "https://dev.to/gde/gemma-4-e2b-on-a-laptops-integrated-radeon-gpu-with-llamacpp-vulkan-and-a-speculative-drafter-nif"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "gtx-1650ti-e2b",
+   "maquina": {
+    "tipo": "notebook",
+    "placa": "NVIDIA GTX 1650 Ti Max-Q",
+    "vram_mb": 4096,
+    "ano": 2020
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "google/gemma-4-E2B-it-qat-q4_0-gguf (Q4_0, 3,35 GB)",
+   "mesmo_arquivo": true,
+   "jeito": "cuda",
+   "motor": "llama.cpp f95b0d9",
+   "como": "llama-bench, 512 lidos e 128 gerados, média de quatro passadas",
+   "leitura_tok_s": 338.3,
+   "geracao_tok_s": 73.26,
+   "vram_mb": 1342,
+   "nota": "O mesmo arquivo do Google que o cofre usa. vram_mb é só dos pesos (1.341,78 MiB na fonte). Com contexto de 8 mil a placa fica com 1.598 MiB ocupados (artigo do mesmo autor, de 16/09/2026: A 4 GB Laptop GPU Beats a 12-Core CPU by 4.3x on Gemma 4, https://dev.to/gde/a-4-gb-laptop-gpu-beats-a-12-core-cpu-by-43x-on-gemma-4-4150). A ficha diz que o processador desse notebook é um i7-10750H; o artigo diz i7-1360P. A divergência é das fontes.",
+   "fonte": {
+    "titulo": "gemma-4-E2B-it-qat-q4_0-exact-gguf (ficha do modelo)",
+    "autor": "xbill9",
+    "data": "2026-09-29",
+    "url": "https://huggingface.co/xbill9/gemma-4-E2B-it-qat-q4_0-exact-gguf"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "gtx-1650ti-e4b",
+   "maquina": {
+    "tipo": "notebook",
+    "placa": "NVIDIA GTX 1650 Ti Max-Q",
+    "vram_mb": 4096,
+    "ano": 2020
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "xbill9/gemma-4-E4B-it-qat-q4_0-exact-gguf (Q4_0 refeito por terceiro)",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp f95b0d9",
+   "como": "um pedido por vez; o arquivo só dá o pico de tokens gerados por segundo",
+   "geracao_tok_s": 33,
+   "nota": "O resumo do autor não diz quanto ficou na placa e quanto na memória.",
+   "fonte": {
+    "titulo": "gemma4-dev, benchmarks/ROLLUP.md",
+    "autor": "xbill9",
+    "data": "2026-09-30",
+    "url": "https://github.com/xbill9/gemma4-dev/blob/main/benchmarks/ROLLUP.md"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "gtx-1650ti-movel-e2b-ollama",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "AMD Ryzen 5 4600H",
+    "placa": "NVIDIA GTX 1650 Ti",
+    "vram_mb": 4096,
+    "ano": 2020
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "Ollama gemma4:e2b (7,2 GB no disco)",
+   "mesmo_arquivo": false,
+   "jeito": null,
+   "motor": "Ollama 0.23.1",
+   "como": "um pedido só, cerca de 60 tokens gerados, contexto de 4096; 35 de 36 camadas na placa",
+   "geracao_tok_s": 39,
+   "vram_mb": 1998,
+   "nota": "O Ollama deixou a última camada no processador. Só no processador, o mesmo notebook fez 17. A fonte não diz se foi pelo CUDA ou pelo Vulkan.",
+   "fonte": {
+    "titulo": "I put Ollama on a 4 GB mobile GPU and got 2.5x: here's the VRAM math",
+    "autor": "Vasyl (mrviduus)",
+    "data": "2026-05-13",
+    "url": "https://dev.to/mrviduus/i-put-ollama-on-a-4-gb-mobile-gpu-and-got-25-heres-the-vram-math-3mhk"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rtx-3060ti-e2b",
+   "maquina": {
+    "tipo": "desktop",
+    "processador": "AMD Ryzen 7 3800X",
+    "placa": "NVIDIA RTX 3060 Ti",
+    "vram_mb": 8192,
+    "ram": "32 GB"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "lmstudio-community, Q4_K_M (3,18 GiB)",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp (versão não informada)",
+   "como": "llama-bench, 512 lidos e 128 gerados",
+   "leitura_tok_s": 6044.38,
+   "geracao_tok_s": 159.16,
+   "nota": "Com 8 mil tokens já na conversa: 4.699 e 150,3.",
+   "fonte": {
+    "titulo": "Gemma 4 (E2B and E4B) - M5 Max 36GB (binned) and Ubuntu 3800x 3060ti llama.cpp benchmark",
+    "autor": "selfup",
+    "data": "2026-05-11",
+    "url": "https://gist.github.com/selfup/8954c1850d9103dce94e8d191f57a119"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rtx-3060ti-e4b",
+   "maquina": {
+    "tipo": "desktop",
+    "processador": "AMD Ryzen 7 3800X",
+    "placa": "NVIDIA RTX 3060 Ti",
+    "vram_mb": 8192,
+    "ram": "32 GB"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "lmstudio-community, Q4_K_M (4,95 GiB)",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp (versão não informada)",
+   "como": "llama-bench, 512 lidos e 128 gerados",
+   "leitura_tok_s": 3538.31,
+   "geracao_tok_s": 94.83,
+   "nota": "Com 8 mil tokens já na conversa: 2.836 e 88,4.",
+   "fonte": {
+    "titulo": "Gemma 4 (E2B and E4B) - M5 Max 36GB (binned) and Ubuntu 3800x 3060ti llama.cpp benchmark",
+    "autor": "selfup",
+    "data": "2026-05-11",
+    "url": "https://gist.github.com/selfup/8954c1850d9103dce94e8d191f57a119"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rtx-3050-notebook-e2b",
+   "maquina": {
+    "tipo": "notebook",
+    "placa": "NVIDIA RTX 3050 (notebook)",
+    "vram_mb": 4096,
+    "ram": "16 GB"
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": null,
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "Ollama (versão não informada)",
+   "como": "uma resposta longa",
+   "geracao_tok_s": 38.68,
+   "nota": "No Windows. A fonte não diz o arquivo, o contexto nem quantas rodadas fez.",
+   "fonte": {
+    "titulo": "The Brutal Reality of Running Gemma 4 Locally",
+    "autor": "shogun444",
+    "data": "2026-05-23",
+    "url": "https://dev.to/shogun444/the-brutal-reality-of-running-gemma-4-locally-29e7"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rtx-3050-notebook-e4b",
+   "maquina": {
+    "tipo": "notebook",
+    "placa": "NVIDIA RTX 3050 (notebook)",
+    "vram_mb": 4096,
+    "ram": "16 GB"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": null,
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "Ollama (versão não informada)",
+   "como": "uma resposta longa",
+   "geracao_tok_s": 24.39,
+   "vram_mb": 3564,
+   "nota": "O modelo não coube inteiro: cerca de 4 GB ficaram na memória do PC, que chegou a 13,2 GB em uso. No Windows. A fonte não diz o arquivo nem quantas rodadas fez.",
+   "fonte": {
+    "titulo": "The Brutal Reality of Running Gemma 4 Locally",
+    "autor": "shogun444",
+    "data": "2026-05-23",
+    "url": "https://dev.to/shogun444/the-brutal-reality-of-running-gemma-4-locally-29e7"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "gtx-1650-e4b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "NVIDIA GTX 1650",
+    "vram_mb": 4096,
+    "ram": "16 GB"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "arquivo do aplicativo da fonte (4,2 GB)",
+   "mesmo_arquivo": false,
+   "jeito": null,
+   "motor": null,
+   "como": "conversas de verdade, pelo registro do aplicativo da fonte",
+   "geracao_tok_s": 20,
+   "nota": "Cerca de 20, com o modelo dividido entre a placa e o processador. A fonte não diz o motor, nem se foi pelo CUDA ou pelo Vulkan.",
+   "fonte": {
+    "titulo": "GreenCube Local AI Index (cópia no wpnews.pro)",
+    "autor": "GreenCube, que vende um aplicativo de IA local",
+    "data": "2026-12-09",
+    "url": "https://wpnews.pro/news/greencube-local-ai-index-llm-speeds-across-185-gpus-and-10-home-pcs",
+    "origem": "https://greencube.app/local-ai-index",
+    "licenca": "CC BY 4.0"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "gtx-1660ti-e2b",
+   "maquina": {
+    "tipo": "notebook ou desktop (a fonte não diz)",
+    "placa": "NVIDIA GTX 1660 Ti",
+    "vram_mb": 6144
+   },
+   "modelo": "gemma-4-e2b",
+   "arquivo": "google/gemma-4-E2B-it-qat-q4_0-gguf (Q4_0, 3,35 GB)",
+   "mesmo_arquivo": true,
+   "jeito": "cuda",
+   "motor": "llama.cpp modificado pelo autor (c5914bb)",
+   "como": "1.024 tokens lidos e 256 gerados, média de cinco rodadas",
+   "leitura_tok_s": 2165.55,
+   "geracao_tok_s": 118.57,
+   "nota": "O mesmo arquivo do Google que o cofre usa. O motor tem um ajuste do autor para essa família de placas; a fonte não dá o número sem o ajuste.",
+   "fonte": {
+    "titulo": "Taking a look at Gemma 4 E2B (QAT)",
+    "autor": "pt13762104",
+    "data": "2026-06-06",
+    "url": "https://pt13762104.github.io/2026/06/06/taking-a-look-at-gemma-4-e2b-qat/"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "gtx-1660-super-e4b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "NVIDIA GTX 1660 Super",
+    "vram_mb": 6144,
+    "ram": "16 GB"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "arquivo do aplicativo da fonte (4,2 GB)",
+   "mesmo_arquivo": false,
+   "jeito": null,
+   "motor": null,
+   "como": "conversas de verdade, pelo registro do aplicativo da fonte",
+   "geracao_tok_s": [
+    37,
+    38.4
+   ],
+   "nota": "A fonte não diz o motor, nem se foi pelo CUDA ou pelo Vulkan, nem quantas rodadas fez.",
+   "fonte": {
+    "titulo": "GreenCube Local AI Index (cópia no wpnews.pro)",
+    "autor": "GreenCube, que vende um aplicativo de IA local",
+    "data": "2026-12-09",
+    "url": "https://wpnews.pro/news/greencube-local-ai-index-llm-speeds-across-185-gpus-and-10-home-pcs",
+    "origem": "https://greencube.app/local-ai-index",
+    "licenca": "CC BY 4.0"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rx-6600-e4b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "AMD RX 6600",
+    "vram_mb": 8192,
+    "ram": "16 GB"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "arquivo do aplicativo da fonte (4,2 GB)",
+   "mesmo_arquivo": false,
+   "jeito": null,
+   "motor": null,
+   "como": "conversas de verdade, pelo registro do aplicativo da fonte",
+   "geracao_tok_s": [
+    42.3,
+    44.3
+   ],
+   "nota": "A fonte não diz o motor, nem se foi pelo Vulkan ou pelo ROCm, nem quantas rodadas fez.",
+   "fonte": {
+    "titulo": "GreenCube Local AI Index (cópia no wpnews.pro)",
+    "autor": "GreenCube, que vende um aplicativo de IA local",
+    "data": "2026-12-09",
+    "url": "https://wpnews.pro/news/greencube-local-ai-index-llm-speeds-across-185-gpus-and-10-home-pcs",
+    "origem": "https://greencube.app/local-ai-index",
+    "licenca": "CC BY 4.0"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rtx-5060-e4b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "NVIDIA RTX 5060",
+    "vram_mb": 8192,
+    "ram": "32 GB"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "arquivo do aplicativo da fonte (4,2 GB)",
+   "mesmo_arquivo": false,
+   "jeito": null,
+   "motor": null,
+   "como": "teste de velocidade do aplicativo da fonte",
+   "geracao_tok_s": 55.9,
+   "nota": "A fonte não diz o motor, nem se foi pelo CUDA ou pelo Vulkan, nem quantas rodadas fez.",
+   "fonte": {
+    "titulo": "GreenCube Local AI Index (cópia no wpnews.pro)",
+    "autor": "GreenCube, que vende um aplicativo de IA local",
+    "data": "2026-12-09",
+    "url": "https://wpnews.pro/news/greencube-local-ai-index-llm-speeds-across-185-gpus-and-10-home-pcs",
+    "origem": "https://greencube.app/local-ai-index",
+    "licenca": "CC BY 4.0"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rx-5700-xt-e4b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "AMD RX 5700 XT",
+    "vram_mb": 8192,
+    "ram": "48 GB"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "arquivo do aplicativo da fonte (4,2 GB)",
+   "mesmo_arquivo": false,
+   "jeito": null,
+   "motor": null,
+   "como": "pergunta padrão da fonte",
+   "geracao_tok_s": [
+    63,
+    72
+   ],
+   "nota": "A fonte não diz o motor, nem se foi pelo Vulkan ou pelo ROCm, nem quantas rodadas fez.",
+   "fonte": {
+    "titulo": "GreenCube Local AI Index (cópia no wpnews.pro)",
+    "autor": "GreenCube, que vende um aplicativo de IA local",
+    "data": "2026-12-09",
+    "url": "https://wpnews.pro/news/greencube-local-ai-index-llm-speeds-across-185-gpus-and-10-home-pcs",
+    "origem": "https://greencube.app/local-ai-index",
+    "licenca": "CC BY 4.0"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rx-580-e4b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "AMD RX 580",
+    "vram_mb": 8192,
+    "ram": "16 GB"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "arquivo do aplicativo da fonte (4,2 GB)",
+   "mesmo_arquivo": false,
+   "jeito": null,
+   "motor": null,
+   "como": "conversas de verdade, pelo registro do aplicativo da fonte",
+   "geracao_tok_s": [
+    10.5,
+    10.7
+   ],
+   "nota": "A fonte não diz o motor, nem se foi pelo Vulkan ou pelo ROCm, nem quantas rodadas fez. Passa rente ao corte de 10, e a fonte não explica por quê. No placar público do Vulkan a mesma placa faz 39 com um modelo de 7 bilhões; falta medir o Gemma 4 nela com outro programa.",
+   "fonte": {
+    "titulo": "GreenCube Local AI Index (cópia no wpnews.pro)",
+    "autor": "GreenCube, que vende um aplicativo de IA local",
+    "data": "2026-12-09",
+    "url": "https://wpnews.pro/news/greencube-local-ai-index-llm-speeds-across-185-gpus-and-10-home-pcs",
+    "origem": "https://greencube.app/local-ai-index",
+    "licenca": "CC BY 4.0"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rtx-2080-ti-e4b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "NVIDIA RTX 2080 Ti",
+    "vram_mb": 11264,
+    "ram": "128 GB"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "arquivo do aplicativo da fonte (4,2 GB)",
+   "mesmo_arquivo": false,
+   "jeito": null,
+   "motor": null,
+   "como": "conversas de verdade, pelo registro do aplicativo da fonte",
+   "geracao_tok_s": [
+    65,
+    71
+   ],
+   "nota": "A fonte não diz o motor, nem se foi pelo CUDA ou pelo Vulkan, nem quantas rodadas fez.",
+   "fonte": {
+    "titulo": "GreenCube Local AI Index (cópia no wpnews.pro)",
+    "autor": "GreenCube, que vende um aplicativo de IA local",
+    "data": "2026-12-09",
+    "url": "https://wpnews.pro/news/greencube-local-ai-index-llm-speeds-across-185-gpus-and-10-home-pcs",
+    "origem": "https://greencube.app/local-ai-index",
+    "licenca": "CC BY 4.0"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rtx-3060-e4b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "NVIDIA RTX 3060",
+    "vram_mb": 12288,
+    "ram": "32 GB"
+   },
+   "modelo": "gemma-4-e4b",
+   "arquivo": "arquivo do aplicativo da fonte (4,2 GB)",
+   "mesmo_arquivo": false,
+   "jeito": null,
+   "motor": null,
+   "como": "conversas de verdade, pelo registro do aplicativo da fonte",
+   "geracao_tok_s": [
+    52.6,
+    55.3
+   ],
+   "nota": "A fonte não diz o motor, nem se foi pelo CUDA ou pelo Vulkan, nem quantas rodadas fez.",
+   "fonte": {
+    "titulo": "GreenCube Local AI Index (cópia no wpnews.pro)",
+    "autor": "GreenCube, que vende um aplicativo de IA local",
+    "data": "2026-12-09",
+    "url": "https://wpnews.pro/news/greencube-local-ai-index-llm-speeds-across-185-gpus-and-10-home-pcs",
+    "origem": "https://greencube.app/local-ai-index",
+    "licenca": "CC BY 4.0"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rx-5700-xt-12b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "AMD RX 5700 XT",
+    "vram_mb": 8192,
+    "ram": "48 GB"
+   },
+   "modelo": "gemma-4-12b-qat",
+   "arquivo": "arquivo do aplicativo da fonte (6,7 GB)",
+   "mesmo_arquivo": false,
+   "jeito": null,
+   "motor": null,
+   "como": "só conversas curtas",
+   "geracao_tok_s": [
+    20,
+    35
+   ],
+   "nota": "Inteiro na placa. Parou de funcionar sempre que a conversa cresceu, porque a placa ficou quase sem espaço. A fonte não diz o motor, nem se foi pelo Vulkan ou pelo ROCm.",
+   "fonte": {
+    "titulo": "Gemma 4 requirements: what PC you need to run it locally",
+    "autor": "Hector Gras (GreenCube, que vende um aplicativo de IA local)",
+    "data": "2026-11-30",
+    "url": "https://blog.greencube.app/blog/gemma-4-requirements"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rtx-3060-12b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "NVIDIA RTX 3060",
+    "vram_mb": 12288
+   },
+   "modelo": "gemma-4-12b-qat",
+   "arquivo": "gemma-4-12B-it-qat-UD-Q4_K_XL.gguf",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp b9550",
+   "como": "llama-bench, 512 tokens lidos e 128 gerados, três repetições",
+   "leitura_tok_s": 1223.1,
+   "geracao_tok_s": 37.7,
+   "nota": "Sem a cabeça MTP. Arquivo com o mesmo nome do que o cofre usa. Pico de 8,7 GB de vídeo, com contexto de 4 mil e a conversa guardada sem compressão (f16). O site marca a rodada como não verificada. O autor e a data só aparecem na lista de rodadas do site.",
+   "fonte": {
+    "titulo": "gemma-4-12B-it, 37.7 tok/s on RTX 3060 12GB",
+    "autor": "darioooooo0o (LocalMaxxing)",
+    "data": "2026-07-02",
+    "url": "https://www.localmaxxing.com/en/runs/cmr3p0jrv06xipi01ecdv11ph/gemma-4-12b-it-q4-k-xl-rtx-3060-37-7-tps"
+   },
+   "conferido": "página inteira; os números, em duas leituras separadas"
+  },
+  {
+   "id": "rtx-3060-12b-com-cabeca",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "NVIDIA RTX 3060",
+    "vram_mb": 12288
+   },
+   "modelo": "gemma-4-12b-qat",
+   "arquivo": "gemma-4-12B-it-qat-UD-Q4_K_XL.gguf, com a cabeça gemma-4-12B-it-qat-assistant-MTP-Q8_0.gguf (444 MB)",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp b9775",
+   "como": "llama-server, pergunta de 8 tokens e 256 gerados, 3 tokens adiantados",
+   "leitura_tok_s": 114.9,
+   "geracao_com_cabeca_mtp_tok_s": 89.7,
+   "nota": "A leitura é de uma pergunta de só 8 tokens: não serve para comparar. Pico de 9,3 GB de vídeo, com contexto de 4 mil e a conversa guardada com compressão (q4_0). A rodada sem a cabeça usou outro motor e outro ajuste, então a diferença entre as duas não é só da cabeça. O site marca a rodada como não verificada e não diz quantas vezes repetiu. O autor e a data só aparecem na lista de rodadas do site.",
+   "fonte": {
+    "titulo": "gemma-4-12B-it, 89.7 tok/s on RTX 3060 12GB",
+    "autor": "darioooooo0o (LocalMaxxing)",
+    "data": "2026-07-02",
+    "url": "https://www.localmaxxing.com/en/runs/cmr3ynprv0007nv0192k93bri/gemma-4-12b-it-q4-k-xl-rtx-3060-89-7-tps"
+   },
+   "conferido": "página inteira; os números, em duas leituras separadas"
+  },
+  {
+   "id": "rtx-5070-ti-12b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "NVIDIA RTX 5070 Ti",
+    "vram_mb": 16384
+   },
+   "modelo": "gemma-4-12b-qat",
+   "arquivo": "Gemma 4 12B QAT Q4_0",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp (versão não informada)",
+   "como": "vazão média de uma bateria fixa de testes",
+   "geracao_tok_s": 89.2,
+   "geracao_com_cabeca_mtp_tok_s": 226.39,
+   "nota": "Com a cabeça (6 tokens adiantados), 112 de 200 respostas saíram iguais, letra por letra, às do modelo sem ela. Numa prova de 200 itens a nota mudou 0,83 ponto para menos.",
+   "fonte": {
+    "titulo": "Gemma 4 MTP on an RTX 5070 Ti: throughput gains, frequent greedy-output divergence, and paired quality evidence",
+    "autor": "Taiko Toeda",
+    "data": "2026-08-10",
+    "url": "https://discuss.ai.google.dev/t/gemma-4-mtp-on-an-rtx-5070-ti-throughput-gains-frequent-greedy-output-divergence-and-paired-quality-evidence/177676"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rtx-5070-ti-26b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "NVIDIA RTX 5070 Ti",
+    "vram_mb": 16384
+   },
+   "modelo": "gemma-4-26b-a4b-qat",
+   "arquivo": "Gemma 4 26B-A4B QAT Q4_0",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp (versão não informada)",
+   "como": "vazão média de uma bateria fixa de testes",
+   "geracao_tok_s": 169.58,
+   "geracao_com_cabeca_mtp_tok_s": 322.53,
+   "nota": "Com a cabeça (6 tokens adiantados), 118 de 200 respostas saíram iguais, letra por letra. A nota mudou 0,83 ponto para menos. A fonte não diz o contexto nem a memória usada.",
+   "fonte": {
+    "titulo": "Gemma 4 MTP on an RTX 5070 Ti: throughput gains, frequent greedy-output divergence, and paired quality evidence",
+    "autor": "Taiko Toeda",
+    "data": "2026-08-10",
+    "url": "https://discuss.ai.google.dev/t/gemma-4-mtp-on-an-rtx-5070-ti-throughput-gains-frequent-greedy-output-divergence-and-paired-quality-evidence/177676"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rtx-3090-12b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "NVIDIA RTX 3090",
+    "vram_mb": 24576
+   },
+   "modelo": "gemma-4-12b-qat",
+   "arquivo": "gemma-4-12b-it-Q4_K_M.gguf (6,87 GiB)",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp b10988",
+   "como": "llama-bench, 4.096 tokens lidos e 128 gerados",
+   "leitura_tok_s": 2991,
+   "geracao_tok_s": 83.7,
+   "vram_mb": 8486,
+   "nota": "vram_mb é com contexto de 32 mil. O arquivo é do repositório da própria Atomic Chat, e não o QAT do Google. A fonte não diz quantas rodadas fez.",
+   "fonte": {
+    "titulo": "Best Local LLMs for RTX 3090: 6 Models Tested",
+    "autor": "Alex Shapiro (Atomic Chat, que publica um aplicativo gratuito de IA local)",
+    "data": "2026-09-21",
+    "url": "https://atomic.chat/blog/guides/best-local-llms-for-rtx-3090"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "rtx-3090-26b",
+   "maquina": {
+    "tipo": "desktop",
+    "placa": "NVIDIA RTX 3090",
+    "vram_mb": 24576
+   },
+   "modelo": "gemma-4-26b-a4b-qat",
+   "arquivo": "gemma-4-26B-A4B-it-Q4_K_M.gguf (15,64 GiB)",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp b10988",
+   "como": "llama-bench, 4.096 tokens lidos e 128 gerados",
+   "leitura_tok_s": 4506,
+   "geracao_tok_s": 159.8,
+   "vram_mb": 17430,
+   "nota": "vram_mb é com contexto de 32 mil. O arquivo é do repositório da própria Atomic Chat, e não o QAT do Google. A fonte não diz quantas rodadas fez.",
+   "fonte": {
+    "titulo": "Best Local LLMs for RTX 3090: 6 Models Tested",
+    "autor": "Alex Shapiro (Atomic Chat, que publica um aplicativo gratuito de IA local)",
+    "data": "2026-09-21",
+    "url": "https://atomic.chat/blog/guides/best-local-llms-for-rtx-3090"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "fala-notebook-4-nucleos-turbo",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "quatro núcleos, de alguns anos atrás (a fonte não diz qual)",
+    "nucleos": 4
+   },
+   "modelo": "whisper-large-v3-turbo",
+   "arquivo": "ggml-large-v3-turbo-q5_0 (574 MB)",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "fios": 4,
+   "motor": "whisper.cpp 1.9.5",
+   "como": "um discurso de rádio de 127 segundos, em inglês: levou 904 segundos",
+   "vezes_o_tempo_real": 0.14,
+   "segundos_de_audio": 127,
+   "nota": "Sete vezes mais lento que o áudio: abaixo do corte de 1. Com o faster-whisper, um trecho de 11 segundos caiu de 136 para 72 segundos, ainda abaixo do corte.",
+   "fonte": {
+    "titulo": "Run Whisper Locally on Windows 11, Mac and Kali Linux",
+    "autor": "Logeshwaran",
+    "data": "2026-10-24",
+    "url": "https://www.logeshwaran.org/2026/10/run-whisper-locally.html"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "fala-notebook-4-nucleos-small",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "quatro núcleos, de alguns anos atrás (a fonte não diz qual)",
+    "nucleos": 4
+   },
+   "modelo": null,
+   "arquivo": "ggml-small.en (488 MB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "fios": 4,
+   "motor": "whisper.cpp 1.9.5",
+   "como": "o mesmo discurso de 127 segundos: levou 337 segundos",
+   "vezes_o_tempo_real": 0.38,
+   "segundos_de_audio": 127,
+   "nota": "Modelo menor, só em inglês. Com o faster-whisper o mesmo áudio levou 89 segundos (1,4 vez o tempo real).",
+   "fonte": {
+    "titulo": "Run Whisper Locally on Windows 11, Mac and Kali Linux",
+    "autor": "Logeshwaran",
+    "data": "2026-10-24",
+    "url": "https://www.logeshwaran.org/2026/10/run-whisper-locally.html"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "fala-notebook-4-nucleos-base",
+   "maquina": {
+    "tipo": "notebook",
+    "processador": "quatro núcleos, de alguns anos atrás (a fonte não diz qual)",
+    "nucleos": 4
+   },
+   "modelo": null,
+   "arquivo": "ggml-base.en (148 MB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "fios": 4,
+   "motor": "whisper.cpp 1.9.5",
+   "como": "o mesmo discurso de 127 segundos: levou 98 segundos",
+   "vezes_o_tempo_real": 1.3,
+   "segundos_de_audio": 127,
+   "nota": "Modelo menor, só em inglês. A versão comprimida (base.en-q5_1, 60 MB) levou 74 segundos (1,7 vez). Com o faster-whisper, 31 segundos (4,1 vezes). Errou 2 das 375 palavras; a comprimida e o small, nenhuma. Nada disso foi medido em português.",
+   "fonte": {
+    "titulo": "Run Whisper Locally on Windows 11, Mac and Kali Linux",
+    "autor": "Logeshwaran",
+    "data": "2026-10-24",
+    "url": "https://www.logeshwaran.org/2026/10/run-whisper-locally.html"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "fala-pc-32gb-turbo",
+   "maquina": {
+    "tipo": "computador",
+    "processador": "a fonte não diz qual",
+    "ram": "32 GB"
+   },
+   "modelo": "whisper-large-v3-turbo",
+   "arquivo": null,
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "motor": null,
+   "como": "um discurso de 5 minutos, em japonês: levou de 86 a 122 segundos",
+   "vezes_o_tempo_real": 2.5,
+   "segundos_de_audio": 300,
+   "nota": "O número é o do pior caso; no melhor, 3,5 vezes. Usou até 1,86 GB de memória. A fonte não diz o motor nem o arquivo: só o nome do aplicativo que ela vende. Página lida em tradução automática.",
+   "fonte": {
+    "titulo": "Does Whisper large-v3-turbo make transcription faster? Does accuracy drop? I measured it on my computer",
+    "autor": "HoshimonoDesign, que vende um aplicativo de transcrição",
+    "data": "2026-11-04",
+    "url": "https://note.com/hoshimonodesign/n/n8d6947f71792?hl=en"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "llama2-7b-rtx-3060",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "NVIDIA RTX 3060",
+    "vram_mb": 12288
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp baa9255",
+   "como": "llama-bench, 512 lidos e 128 gerados, com atenção rápida",
+   "leitura_tok_s": 2407.67,
+   "geracao_tok_s": 76.92,
+   "nota": "Serve só para comparar uma placa com outra: o modelo é maior que os pequenos do cofre. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp on Nvidia CUDA (discussão 15013)",
+    "autor": "olegshulyakov e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/15013"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-rtx-4060-ti",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "NVIDIA RTX 4060 Ti",
+    "vram_mb": 8192
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp 89d1029",
+   "como": "llama-bench, 512 lidos e 128 gerados, com atenção rápida",
+   "leitura_tok_s": 3803.45,
+   "geracao_tok_s": 64.03,
+   "nota": "Serve só para comparar uma placa com outra: o modelo é maior que os pequenos do cofre. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp on Nvidia CUDA (discussão 15013)",
+    "autor": "olegshulyakov e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/15013"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-rtx-2060-super",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "NVIDIA RTX 2060 SUPER",
+    "vram_mb": 8192
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp 5c0eb5e",
+   "como": "llama-bench, 512 lidos e 128 gerados, com atenção rápida",
+   "leitura_tok_s": 1563.77,
+   "geracao_tok_s": 61.13,
+   "nota": "Serve só para comparar uma placa com outra: o modelo é maior que os pequenos do cofre. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp on Nvidia CUDA (discussão 15013)",
+    "autor": "olegshulyakov e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/15013"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-gtx-1660",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "NVIDIA GTX 1660",
+    "vram_mb": 6144
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp 9515c61",
+   "como": "llama-bench, 512 lidos e 128 gerados, com atenção rápida",
+   "leitura_tok_s": 154.45,
+   "geracao_tok_s": 41.43,
+   "nota": "Serve só para comparar uma placa com outra: o modelo é maior que os pequenos do cofre. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp on Nvidia CUDA (discussão 15013)",
+    "autor": "olegshulyakov e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/15013"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-gtx-1060",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "NVIDIA GTX 1060",
+    "vram_mb": 6144
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp 5fd160b",
+   "como": "llama-bench, 512 lidos e 128 gerados, com atenção rápida",
+   "leitura_tok_s": 446.19,
+   "geracao_tok_s": 28.18,
+   "nota": "Serve só para comparar uma placa com outra: o modelo é maior que os pequenos do cofre. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp on Nvidia CUDA (discussão 15013)",
+    "autor": "olegshulyakov e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/15013"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-gtx-1070-ti",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "NVIDIA GTX 1070 Ti",
+    "vram_mb": 8192
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp 79c1160",
+   "como": "llama-bench, 512 lidos e 128 gerados, com atenção rápida",
+   "leitura_tok_s": 790.52,
+   "geracao_tok_s": 37.87,
+   "nota": "Serve só para comparar uma placa com outra: o modelo é maior que os pequenos do cofre. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp on Nvidia CUDA (discussão 15013)",
+    "autor": "olegshulyakov e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/15013"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-rtx-4050-notebook",
+   "maquina": {
+    "tipo": "notebook",
+    "placa": "NVIDIA RTX 4050 (notebook)",
+    "vram_mb": 6144
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "cuda",
+   "motor": "llama.cpp d79d8f3",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 1725.85,
+   "geracao_tok_s": 43.72,
+   "nota": "Serve só para comparar uma placa com outra. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp on Nvidia CUDA (discussão 15013)",
+    "autor": "olegshulyakov e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/15013"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-rx-580",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "AMD RX 580",
+    "vram_mb": 8192
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp de4c07f",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 258.03,
+   "geracao_tok_s": 39.32,
+   "nota": "Serve só para comparar uma placa com outra. A tabela não diz o sistema nem os ajustes de cada linha. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-rx-5700-xt",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "AMD RX 5700 XT",
+    "vram_mb": 8192
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp 4fdbc1e",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 529.69,
+   "geracao_tok_s": 70.73,
+   "nota": "Serve só para comparar uma placa com outra. A tabela não diz o sistema nem os ajustes de cada linha. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-rx-6600",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "AMD RX 6600",
+    "vram_mb": 8192
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp 86a9c79",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 758.5,
+   "geracao_tok_s": 50.57,
+   "nota": "Serve só para comparar uma placa com outra. A tabela não diz o sistema nem os ajustes de cada linha. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-rx-7600",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "AMD RX 7600",
+    "vram_mb": 8192
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp 91f8c9c",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 1167.2,
+   "geracao_tok_s": 58.03,
+   "nota": "Serve só para comparar uma placa com outra. A tabela não diz o sistema nem os ajustes de cada linha. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-rx-6700-xt",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "AMD RX 6700 XT",
+    "vram_mb": 12288
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp b1b770d",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 1247.24,
+   "geracao_tok_s": 84.21,
+   "nota": "Serve só para comparar uma placa com outra. A tabela não diz o sistema nem os ajustes de cada linha. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-rx-7800-xt",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "AMD RX 7800 XT",
+    "vram_mb": 16384
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp e5cd6e3",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 2414.31,
+   "geracao_tok_s": 120.86,
+   "nota": "Serve só para comparar uma placa com outra. A tabela não diz o sistema nem os ajustes de cada linha. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-rx-9060-xt",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "AMD RX 9060 XT"
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp f1cee99",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 2844.8,
+   "geracao_tok_s": 71.07,
+   "nota": "Serve só para comparar uma placa com outra. A tabela não diz o sistema nem os ajustes de cada linha. A tabela muda e não dá a data de cada linha; lida em 23/12/2026. A placa existe com 8 e com 16 GB, e a tabela não diz qual.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-rx-9070-xt",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "AMD RX 9070 XT",
+    "vram_mb": 16384
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp e5cd6e3",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 6006.16,
+   "geracao_tok_s": 138.52,
+   "nota": "Serve só para comparar uma placa com outra. A tabela não diz o sistema nem os ajustes de cada linha. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-arc-a750",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "Intel Arc A750",
+    "vram_mb": 8192
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp c1b1876",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 1075.94,
+   "geracao_tok_s": 42.66,
+   "nota": "Serve só para comparar uma placa com outra. A tabela não diz o sistema nem os ajustes de cada linha. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-arc-a770",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "Intel Arc A770"
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp a69d54f",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 1073.85,
+   "geracao_tok_s": 52.56,
+   "nota": "Serve só para comparar uma placa com outra. A tabela não diz o sistema nem os ajustes de cada linha. A tabela muda e não dá a data de cada linha; lida em 23/12/2026. A placa existe com 8 e com 16 GB, e a tabela não diz qual.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-arc-b580",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "Intel Arc B580",
+    "vram_mb": 12288
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp 7f76692",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 620.94,
+   "geracao_tok_s": 70.14,
+   "nota": "Serve só para comparar uma placa com outra. A tabela não diz o sistema nem os ajustes de cada linha. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-rtx-3060",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "NVIDIA RTX 3060",
+    "vram_mb": 12288
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp 92c0b38",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 1815.7,
+   "geracao_tok_s": 75.94,
+   "nota": "Serve só para comparar uma placa com outra. A tabela não diz o sistema nem os ajustes de cada linha. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-rtx-4070",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "NVIDIA RTX 4070",
+    "vram_mb": 12288
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp 9a48399",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 3179.37,
+   "geracao_tok_s": 92.29,
+   "nota": "Serve só para comparar uma placa com outra. A tabela não diz o sistema nem os ajustes de cada linha. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-core-ultra-200",
+   "maquina": {
+    "tipo": "notebook ou desktop (a fonte não diz)",
+    "processador": "Intel Core Ultra, série 200"
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp 4a89937",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 864.99,
+   "geracao_tok_s": 24.37,
+   "nota": "Deve ser o vídeo integrado: a tabela só dá o nome do processador (dedução do laboratório). Serve só para comparar. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama2-7b-vulkan-core-ultra-300",
+   "maquina": {
+    "tipo": "notebook ou desktop (a fonte não diz)",
+    "processador": "Intel Core Ultra, série 300"
+   },
+   "modelo": null,
+   "arquivo": "Llama 2 7B, Q4_0 (3,56 GiB): não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "vulkan",
+   "motor": "llama.cpp 481c65f",
+   "como": "llama-bench, 512 lidos e 128 gerados, sem atenção rápida",
+   "leitura_tok_s": 1380.07,
+   "geracao_tok_s": 24.45,
+   "nota": "Deve ser o vídeo integrado: a tabela só dá o nome do processador (dedução do laboratório). Serve só para comparar. A tabela muda e não dá a data de cada linha; lida em 23/12/2026.",
+   "fonte": {
+    "titulo": "Performance of llama.cpp with Vulkan (discussão 10879)",
+    "autor": "netrunnereve e comunidade do llama.cpp",
+    "data": null,
+    "url": "https://github.com/ggml-org/llama.cpp/discussions/10879"
+   },
+   "conferido": "trecho com os números, em duas leituras separadas; o resto da página, não"
+  },
+  {
+   "id": "llama32-3b-rtx-4070",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "NVIDIA RTX 4070",
+    "processador": "AMD Ryzen 9 5950X"
+   },
+   "modelo": null,
+   "arquivo": "Llama 3.2 3B: não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": null,
+   "motor": "Ollama ou llama.cpp (a página não diz por linha)",
+   "como": "taxa de geração",
+   "geracao_tok_s": 160.72,
+   "nota": "Serve só para comparar uma placa com outra: liga a RTX 4070 do laboratório à RTX 3060 da outra tabela. A página só diz GPU: não diz se foi pelo CUDA ou pelo Vulkan. A página não tem data.",
+   "fonte": {
+    "titulo": "ai-benchmarks",
+    "autor": "Jeff Geerling (geerlingguy)",
+    "data": null,
+    "url": "https://github.com/geerlingguy/ai-benchmarks"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "llama32-3b-rtx-3060",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "NVIDIA RTX 3060",
+    "processador": "Intel 265K"
+   },
+   "modelo": null,
+   "arquivo": "Llama 3.2 3B: não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": null,
+   "motor": "Ollama ou llama.cpp (a página não diz por linha)",
+   "como": "taxa de geração",
+   "geracao_tok_s": 122.85,
+   "nota": "Serve só para comparar uma placa com outra: liga a RTX 4070 do laboratório à RTX 3060 da outra tabela. A página só diz GPU: não diz se foi pelo CUDA ou pelo Vulkan. A página não tem data.",
+   "fonte": {
+    "titulo": "ai-benchmarks",
+    "autor": "Jeff Geerling (geerlingguy)",
+    "data": null,
+    "url": "https://github.com/geerlingguy/ai-benchmarks"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "llama32-3b-rtx-a2000",
+   "maquina": {
+    "tipo": "placa",
+    "placa": "NVIDIA RTX A2000"
+   },
+   "modelo": null,
+   "arquivo": "Llama 3.2 3B: não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": null,
+   "motor": "Ollama ou llama.cpp (a página não diz por linha)",
+   "como": "taxa de geração",
+   "geracao_tok_s": 71.36,
+   "nota": "Serve só para comparar uma placa com outra: liga a RTX 4070 do laboratório à RTX 3060 da outra tabela. A página só diz GPU: não diz se foi pelo CUDA ou pelo Vulkan. A página não tem data.",
+   "fonte": {
+    "titulo": "ai-benchmarks",
+    "autor": "Jeff Geerling (geerlingguy)",
+    "data": null,
+    "url": "https://github.com/geerlingguy/ai-benchmarks"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  },
+  {
+   "id": "llama32-3b-intel-n150",
+   "maquina": {
+    "tipo": "desktop",
+    "processador": "Intel N150",
+    "nucleos": 4,
+    "instrucoes": "AVX2",
+    "ram": "16 GB"
+   },
+   "modelo": null,
+   "arquivo": "Llama 3.2 3B: não é modelo do cofre",
+   "mesmo_arquivo": false,
+   "jeito": "processador",
+   "motor": "Ollama ou llama.cpp (a página não diz por linha)",
+   "como": "taxa de geração",
+   "geracao_tok_s": 9.06,
+   "nota": "Mini PC de baixo consumo. Não achei medida publicada do Gemma 4 nesse processador. A página não tem data.",
+   "fonte": {
+    "titulo": "ai-benchmarks",
+    "autor": "Jeff Geerling (geerlingguy)",
+    "data": null,
+    "url": "https://github.com/geerlingguy/ai-benchmarks"
+   },
+   "conferido": "página inteira, em duas leituras separadas"
+  }
+ ]
+}

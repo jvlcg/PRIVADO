@@ -31,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import papeis  # noqa: E402
 
-VERSAO = "2026.12.6"
+VERSAO = "2026.12.7"
 GRUPO = "Studio"  # os papeis que o contrato promete (grupo em catalogo\papeis.json)
 RAIZ = Path(__file__).resolve().parents[2]
 ARQUIVOS = {"laboratorio": RAIZ / "docs" / "CONTRATO.md", "bolso": RAIZ / "docs" / "CONTRATO-DE-BOLSO.md"}
@@ -39,6 +39,16 @@ ESPECIFICACAO = RAIZ / "dev" / "conformidade" / "contrato-de-bolso.json"
 
 # A mais nova primeiro. "quebra": quem usava a versao anterior precisa mudar algo.
 MUDANCAS = [
+    {"versao": "2026.12.7", "data": "2026-12-23", "quebra": True,
+     "texto": "Lista única: regras.empate.no_teto passou de texto para lista, lida em ordem: [\"maior\", \"velocidade\"], como o Estúdio pediu. Quem lia o texto precisa ler a lista. maior é o de maior parametros_bi, campo novo de cada modelo (o tamanho em bilhões de parâmetros, em número), e não o de maior arquivo; velocidade é o geracao_tok_s da medida principal. O formato continua 1."},
+    {"versao": "2026.12.7", "data": "2026-12-23", "quebra": False,
+     "texto": "Lista única: seção nova referencias, com medidas publicadas por terceiros em máquinas que o laboratório não tem, cada uma com a fonte. Referência não é prova: não entra em medidas nem nos cortes. jeito nulo quer dizer que a fonte não diz como rodou."},
+    {"versao": "2026.12.7", "data": "2026-12-23", "quebra": False,
+     "texto": "Lista única: uma medida pode trazer simula, com o que o laboratório imitou (menos fios, instruções de processador antigo). A memória é real; a velocidade é teto, e velocidade_e_teto vem verdadeiro. Um teto nunca é a medida principal. Noutra máquina, menos fios não é imitação: a velocidade é a dela."},
+    {"versao": "2026.12.7", "data": "2026-12-23", "quebra": False,
+     "texto": "Medidas novas com o motor b13604: o Gemma 4 E2B, o E4B e as buscas só no processador, imitando computadores mais fracos, e o E2B no vídeo integrado, pelo Vulkan. O motor em uso continua o b12138. No vídeo integrado, só a medida do motor mais novo se chama video-integrado; a outra fica com o nome do motor (vulkan-b11901-integrada)."},
+    {"versao": "2026.12.7", "data": "2026-12-23", "quebra": False,
+     "texto": "Lista única: o esquema e docs\\LISTA-UNICA.md passaram a descrever todos os campos e as contas do desempate. Está no teto quem tem 28 de 30, porque a margem de 0,067 em 30 dá 2,01; quem tem 27, não. O tamanho do Gemma 4 em parametros passou a ser o da ficha do Google."},
     {"versao": "2026.12.6", "data": "2026-12-23", "quebra": False,
      "texto": "Regra nova para quem usa: ao falar com a central e com o servidor de modelos, não siga redirecionamento e não use proxy. O urllib do Python faz as duas coisas sozinho, e a chave vai junto para outro endereço (achado do Estúdio). Os programas do Cofre passaram a seguir a regra."},
     {"versao": "2026.12.6", "data": "2026-12-23", "quebra": False,
@@ -190,12 +200,12 @@ ROTAS = [
                   "apelido_em_dia": "falso depois de uma troca de modelo, até o chat reiniciar: nesse intervalo use modelo.id"},
      "bolso": {"consulta": None}},
     {"metodo": "GET", "rota": "/api/lista", "resposta": {
-        "formato": "1", "gerado_em": "data",
+        "formato": "1", "gerado_em": "data", "origem": "{projeto, contrato}: quem gerou a lista", "aviso": "os limites do que a lista diz, em uma frase",
         "regras": "{cortes: por papel, o mínimo para um modelo ser indicado; empate: como desempatar}",
         "papeis": "a lista única de papéis, com o que cada um quer dizer", "maquinas": "as máquinas em que houve medida",
         "modelos": "[{id, nome, papeis, em_uso, licenca{nome, spdx, pode_vender, pode_embutir, texto}, fabricante, arquivos[{uso, repositorio, revisao, caminho, bytes, sha256, oficial}], capacidades, uso, medidas[{jeito, variante, maquina, motor, data, grau, velocidade_e_teto, provas}], situacao, grau}]"},
-     "nota": "A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. Cada campo está explicado em docs\\LISTA-UNICA.md e o esquema, em dev\\conformidade\\lista-unica.schema.json.",
-     "bolso": {"nota": "A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. O esquema acompanha a suíte de conformidade (lista-unica.schema.json)."}},
+     "nota": "A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. Pode trazer também referencias: medidas publicadas por terceiros, cada uma com a fonte, que não são prova. Cada campo está explicado em docs\\LISTA-UNICA.md e o esquema, em dev\\conformidade\\lista-unica.schema.json.",
+     "bolso": {"nota": "A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. Pode trazer também referencias: medidas publicadas por terceiros, cada uma com a fonte, que não são prova. O esquema acompanha a suíte de conformidade (lista-unica.schema.json)."}},
     {"metodo": "GET", "rota": "/api/fichas", "resposta": {
         "modelos": "[{id, nome, tipo, papeis, licenca, redistribuir, origem, repositorio, revisao, bytes, arquivos[{caminho, bytes, sha256, url}], medidas}]",
         "maquina": "onde as medidas foram feitas", "motor": "versão do llama.cpp das medidas"},

@@ -1,4 +1,4 @@
-# Contrato de bolso do Cofre, versão 2026.12.6
+# Contrato de bolso do Cofre, versão 2026.12.7
 
 Gerado por `dev\ferramentas\contrato.py --gravar`. Não edite à mão: mude o `contrato.py` e gere de novo.
 
@@ -99,12 +99,14 @@ Resposta:
 
 - `formato`: 1
 - `gerado_em`: data
+- `origem`: {projeto, contrato}: quem gerou a lista
+- `aviso`: os limites do que a lista diz, em uma frase
 - `regras`: {cortes: por papel, o mínimo para um modelo ser indicado; empate: como desempatar}
 - `papeis`: a lista única de papéis, com o que cada um quer dizer
 - `maquinas`: as máquinas em que houve medida
 - `modelos`: [{id, nome, papeis, em_uso, licenca{nome, spdx, pode_vender, pode_embutir, texto}, fabricante, arquivos[{uso, repositorio, revisao, caminho, bytes, sha256, oficial}], capacidades, uso, medidas[{jeito, variante, maquina, motor, data, grau, velocidade_e_teto, provas}], situacao, grau}]
 
-A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. O esquema acompanha a suíte de conformidade (lista-unica.schema.json).
+A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. Pode trazer também referencias: medidas publicadas por terceiros, cada uma com a fonte, que não são prova. O esquema acompanha a suíte de conformidade (lista-unica.schema.json).
 
 ### POST /api/ligar
 

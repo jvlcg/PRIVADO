@@ -64,7 +64,7 @@
     }
   },
   "regras": {
-    "nota": "Cortes da regra de recomendação, lidos por dev\\ferramentas\\lista.py e servidos em GET /api/lista. Moram aqui, não no código. Por papel, o mínimo para um modelo ser indicado: acertos são fração de 0 a 1. Cada corte se chama <nome>_min, e o nome é o de uma prova ou o de um campo da medida. Combinados com o Estúdio em 23/12/2026: ferramentas, instrução, tarefas (a nota nas tarefas de edição dele) e geração. Os de busca e de transcrição são proposta do Cofre. A margem do empate ainda está por combinar.",
+    "nota": "Cortes da regra de recomendação, lidos por dev\\ferramentas\\lista.py e servidos em GET /api/lista. Moram aqui, não no código. Por papel, o mínimo para um modelo ser indicado: acertos são fração de 0 a 1. Cada corte se chama <nome>_min, e o nome é o de uma prova ou o de um campo da medida. Combinados com o Estúdio em 23/12/2026: ferramentas, instrução, tarefas (a nota nas tarefas de edição dele) e geração. Os de busca e de transcrição são proposta do Cofre.",
     "cortes": {
       "agente": { "ferramentas_min": 0.6, "instrucao_min": 0.6, "tarefas_min": 0.6, "geracao_tok_s_min": 10 },
       "conversa": { "instrucao_min": 0.6, "geracao_tok_s_min": 10 },
@@ -72,11 +72,11 @@
       "transcricao": { "vezes_o_tempo_real_min": 1 }
     },
     "empate": {
-      "nota": "Combinado com o Estúdio em 23/12/2026. Empatam os modelos cuja soma de acertos das rodadas difere em até margem_da_soma do máximo (0,067: 2 em 30). No grupo empatado vem primeiro quem tem prova no jeito de rodar da máquina. Depois: com a prova no teto (o melhor do grupo a menos de uma margem do máximo), vale no_teto (o maior primeiro); abaixo do teto, vale desempate. margem_de_acertos é a margem sobre a mediana, para quem só tem a mediana.",
+      "nota": "Combinado com o Estúdio em 23/12/2026. Empatam os modelos cuja soma de acertos das rodadas difere em até margem_da_soma do máximo (0,067: 2 em 30). No grupo empatado vem primeiro quem tem prova no jeito de rodar da máquina. Depois: com a prova no teto (o melhor do grupo a menos de uma margem do máximo), vale no_teto (o de maior parametros_bi primeiro e, do mesmo tamanho, o de maior geracao_tok_s na medida principal daquele jeito de rodar); abaixo do teto, vale desempate (o que ocupa menos memória, com placa e RAM somadas quando o modelo se divide, e depois o de maior geracao_tok_s). margem_de_acertos é a margem sobre a mediana, para quem só tem a mediana.",
       "margem_de_acertos": 1,
       "margem_da_soma": 0.067,
       "desempate": ["memoria", "velocidade"],
-      "no_teto": "maior"
+      "no_teto": ["maior", "velocidade"]
     }
   },
   "observar_orgs": [
@@ -292,7 +292,7 @@
         }
       ],
       "tamanho_gb": 15.89,
-      "parametros": "25.8B (MoE, 4B ativos)",
+      "parametros": "25.2B (MoE, 3.8B ativos)",
       "licenca": "apache-2.0",
       "motor": "llama.cpp",
       "contexto": 32768,
@@ -604,7 +604,7 @@
           "nota": "cabeça MTP da versão QAT, na conversão da Unsloth: baixada em 23/12/2026 só para medir. O servidor de modelos não a usa. Para o produto, converter do arquivo do Google (google/gemma-4-E4B-it-qat-q4_0-unquantized-assistant)." }
       ],
       "tamanho_gb": 5.72,
-      "parametros": "8B (4B efetivos)",
+      "parametros": "8B (4.5B efetivos)",
       "licenca": "apache-2.0",
       "motor": "llama.cpp",
       "contexto": 32768,
@@ -627,7 +627,7 @@
           "nota": "cabeça MTP da versão QAT, na conversão da Unsloth: baixada em 23/12/2026 só para medir. O servidor de modelos não a usa. Para o produto, converter do arquivo do Google (google/gemma-4-E2B-it-qat-q4_0-unquantized-assistant)." }
       ],
       "tamanho_gb": 4.04,
-      "parametros": "2B efetivos",
+      "parametros": "5.1B (2.3B efetivos)",
       "licenca": "apache-2.0",
       "motor": "llama.cpp",
       "contexto": 32768,

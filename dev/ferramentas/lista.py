@@ -10,6 +10,9 @@ cortes da regra de recomendacao, que moram no catalogo (catalogo\\modelos.json, 
 A Central serve a lista em GET /api/lista. O esquema esta em dev\\conformidade\\lista-unica.schema.json e o texto
 que explica cada campo, em docs\\LISTA-UNICA.md.
 
+As fontes: catalogo\\modelos.json, estado.json, medidas.json, medidas-APELIDO.json (outras maquinas), referencias.json
+(medidas publicadas por terceiros) e papeis.json.
+
 Uso:
   lista.py                    # a lista, em JSON
   lista.py --salvar ARQUIVO   # grava a lista num arquivo (o retrato que vai para a ponte)
@@ -32,6 +35,7 @@ from conformidade import validar_esquema  # noqa: E402  (o mesmo conferidor que 
 RAIZ = Path(__file__).resolve().parents[2]
 ESQUEMA = RAIZ / "dev" / "conformidade" / "lista-unica.schema.json"
 MEDIDAS = RAIZ / "catalogo" / "medidas.json"
+REFERENCIAS = RAIZ / "catalogo" / "referencias.json"  # medidas publicadas por terceiros, cada uma com a fonte
 FORMATO = 1
 JEITOS = ("cuda", "vulkan", "processador")
 MAQUINA = "laboratorio"  # o nome desta maquina na lista; outras maquinas medidas entram com outro nome
@@ -75,6 +79,13 @@ def _json(caminho: Path) -> dict:
 def quantizacao(arquivo: str) -> str | None:
     achado = re.search(r"(?:^|[-_.])((?:UD-)?(?:I?Q\d+(?:_[A-Z0-9]+)*|MXFP4|B?F16))(?=[-_.]|$)", arquivo, re.I)
     return achado.group(1).upper() if achado else None
+
+
+def parametros_bi(texto) -> float | None:
+    """O tamanho do modelo em numero, em bilhoes de parametros, do texto do catalogo ("25.8B (MoE, 4B ativos)" -> 25.8).
+    E por ele que o desempate no teto poe o maior primeiro. Sem numero no texto: nulo."""
+    achado = re.match(r"~?(\d+(?:\.\d+)?)([MBT])", str(texto or "").strip())
+    return round(float(achado.group(1)) * {"M": 0.001, "B": 1, "T": 1000}[achado.group(2)], 4) if achado else None
 
 
 def _nome(caminho: str) -> str:
@@ -167,7 +178,7 @@ def _provas(curtas: dict | None, imagem: dict | None, de_busca: bool) -> dict:
 
 
 _CAMPOS = ("contexto", "mtp", "carga_s", "vram_mb", "leitura_tok_s", "geracao_tok_s", "wh_por_pergunta", "trechos_s", "dimensao",
-           "vezes_o_tempo_real", "segundos_de_audio", "leitura_morna_tok_s", "geracao_morna_tok_s", "trechos_s_morno", "fios")
+           "vezes_o_tempo_real", "segundos_de_audio", "leitura_morna_tok_s", "geracao_morna_tok_s", "trechos_s_morno", "fios", "simula")
 
 
 def _medida(jeito: str, variante: str | None, v: dict, motor: str, provas: dict | None = None, teto: bool = False, **mais) -> dict:
@@ -192,9 +203,12 @@ def _versao(rotulo: str) -> int:
     return int(achado.group(1)) if achado else 0
 
 
-def medidas_do_modelo(md: dict, motor: str, de_busca: bool) -> list[dict]:
+def medidas_do_modelo(md: dict, motor: str, de_busca: bool, daqui: bool = True) -> list[dict]:
     """As medidas de um modelo (catalogo\\medidas.json), uma por jeito de rodar e por variante. A principal de cada jeito
-    tem variante nula: e a que a recomendacao usa. As provas curtas foram feitas na placa, pelo CUDA."""
+    tem variante nula: e a que a recomendacao usa. As provas curtas foram feitas na placa, pelo CUDA.
+
+    Medida que imita uma maquina mais fraca (menos fios, "simula", memoria de video limitada) da um teto, e teto nunca e
+    a principal. Menos fios so imitam aqui, no laboratorio: noutra maquina (daqui=False) sao os fios que ela usa."""
     saida: list[dict] = []
     curtas = _provas(md.get("busca" if de_busca else "qualidade"), md.get("busca_de_imagem" if de_busca else "visao"), de_busca)
     proprio = md.get("proprio") or {}
@@ -210,27 +224,32 @@ def medidas_do_modelo(md: dict, motor: str, de_busca: bool) -> list[dict]:
     if md.get("processador"):
         saida.append(_medida("processador", None, md["processador"], motor))
     for fios, v in (md.get("processador_fios") or {}).items():
-        saida.append(_medida("processador", f"{fios}-fios", v, motor, teto=True, fios=int(fios)))
-    # Outros motores, guardados pelo rotulo (ex.: vulkan-b11901, cpu-b11901, vulkan-b11901-integrada).
+        saida.append(_medida("processador", f"{fios}-fios", v, motor, teto=daqui, fios=int(fios)))
+    # Outros motores, guardados pelo rotulo (ex.: vulkan-b11901, cpu-b11901, vulkan-b11901-integrada). So a medida do motor
+    # mais novo leva o nome curto; as mais velhas ficam com o rotulo, para duas medidas nunca terem o mesmo nome.
     rotulos = md.get("motores") or {}
-    principal_vulkan = max((r for r in rotulos if re.fullmatch(r"vulkan-b\d+", r)), key=_versao, default=None)
-    principal_cpu = None if md.get("processador") else max((r for r in rotulos if re.fullmatch(r"cpu-b\d+", r)), key=_versao, default=None)
+    tetos = {r for r, v in rotulos.items() if v.get("simula") or (daqui and v.get("fios"))}
+
+    def mais_novo(padrao: str) -> str | None:
+        return max((r for r in rotulos if r not in tetos and re.fullmatch(padrao, r)), key=_versao, default=None)
+    nomes = {mais_novo(r"vulkan-b\d+-integrada"): "video-integrado", mais_novo(r"vulkan-b\d+"): None}
+    if not md.get("processador"):
+        nomes[mais_novo(r"cpu-b\d+")] = None
     for rotulo, v in rotulos.items():
         prefixo = rotulo.split("-")[0]
         jeito = {"cpu": "processador"}.get(prefixo, prefixo)
         if jeito not in JEITOS:
             continue
         versao = _versao(rotulo)
-        variante = None if rotulo in (principal_vulkan, principal_cpu) else "video-integrado" if rotulo.endswith("-integrada") else rotulo
-        saida.append(_medida(jeito, variante, v, f"llama.cpp b{versao}" if versao else motor,
-                             _provas(v.get("provas"), v.get("imagem"), de_busca)))
+        saida.append(_medida(jeito, nomes.get(rotulo, rotulo), v, f"llama.cpp b{versao}" if versao else motor,
+                             _provas(v.get("provas"), v.get("imagem"), de_busca), teto=rotulo in tetos))
     for chave, v in (md.get("transcricao") or {}).items():
         jeito, _, resto = chave.partition("-")
         if jeito not in JEITOS:
             continue
         prova = {"transcricao": {"erro_de_palavras": v["erro_de_palavras"], "palavras": int(v.get("palavras") or 0)}} \
             if v.get("erro_de_palavras") is not None and v.get("palavras") else None
-        saida.append(_medida(jeito, resto or None, v, motor, prova, teto=bool(resto)))
+        saida.append(_medida(jeito, resto or None, v, motor, prova, teto=bool(resto) and daqui))
     # As tarefas reais do Estudio, por jeito de rodar: a prova de grau 3.
     for jeito, t in (md.get("tarefas_do_estudio") or {}).items():
         principal = next((e for e in saida if e["jeito"] == jeito and e["variante"] is None), None)
@@ -259,12 +278,74 @@ def medidas_de_outras_maquinas() -> dict[str, dict]:
     return achadas
 
 
+_DIA = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _separar_referencias(d: dict | None) -> tuple[list[dict], list[str]]:
+    """(as referencias que cabem no esquema, por que cada uma das outras fica de fora)."""
+    brutas = d.get("referencias") if isinstance(d, dict) else None
+    if brutas is None:
+        return [], []
+    if not isinstance(brutas, list):
+        return [], ["referencias: deveria ser uma lista"]
+    try:
+        esq = esquema()["$defs"]["referencia"]
+    except (OSError, ValueError, KeyError) as erro:       # a referencia e um extra: sem o esquema, a lista sai sem ela
+        return [], [f"nenhuma entra, porque o esquema da lista não abre ({erro})"]
+    boas, recusadas = [], []
+    for i, r in enumerate(brutas):
+        erros = validar_esquema(r, esq)
+        if erros:
+            nome = str(r["id"]) if isinstance(r, dict) and r.get("id") else f"item {i + 1}"
+            recusadas.append(f"{nome}: {'; '.join(erros)}")
+        else:
+            boas.append(r)
+    return boas, recusadas
+
+
+def referencias_recusadas(d: dict | None) -> list[str]:
+    """As referencias que nao entram na lista, cada uma com o motivo. Um erro ali nao derruba a lista, nem some calado:
+    lista.py avisa ao gerar, e o teste do catalogo de verdade exige que nenhuma fique de fora."""
+    return _separar_referencias(d)[1]
+
+
+def avisos_das_referencias(arquivo: Path) -> list[str]:
+    """O que o arquivo das referencias tem e a lista nao leva, com o motivo. Sem o arquivo, nada a avisar."""
+    if not arquivo.is_file():
+        return []
+    try:
+        d = json.loads(arquivo.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as erro:
+        return [f"{arquivo.name} não abre: {erro}"]
+    if not isinstance(d, dict) or d.get("referencias") is None:
+        return [f"{arquivo.name} não abre como referências: falta a relação \"referencias\""]
+    avisos = [f"referência fora da lista: {recusada}" for recusada in referencias_recusadas(d)]
+    if d.get("lido_em") and not _DIA.fullmatch(str(d["lido_em"])):
+        avisos.append(f"{arquivo.name}: lido_em fora do formato AAAA-MM-DD ({d['lido_em']})")
+    return avisos
+
+
+def referencias_publicadas(d: dict | None) -> dict | None:
+    """As medidas publicadas por terceiros (catalogo\\referencias.json), no formato da lista. So entram as que cabem no
+    esquema: com fonte na internet, quanto da pagina foi conferido, e um jeito de rodar conhecido (ou nulo, quando a
+    fonte nao diz qual foi). Sao referencia, nunca medida: dao a ordem de grandeza numa maquina que o laboratorio nao
+    tem, e nao entram em "medidas" nem nos cortes."""
+    itens, _ = _separar_referencias(d)
+    if not itens:
+        return None
+    cabecalho = {k: str(d[k]) for k in ("o_que_e", "lido_em", "como_usar", "anotacoes") if d.get(k)}
+    if not _DIA.fullmatch(cabecalho.get("lido_em", "")):
+        cabecalho.pop("lido_em", None)
+    return cabecalho | {"itens": itens}
+
+
 def montar(cat: dict | None = None, est: dict | None = None, med: dict | None = None, papeis_: list[dict] | None = None,
-           outras: dict[str, dict] | None = None) -> dict:
-    """A lista unica. Sem argumentos, le o catalogo, o estado, as medidas (as daqui e as de outras maquinas) e os
-    papeis deste cofre."""
+           outras: dict[str, dict] | None = None, referencias: dict | None = None) -> dict:
+    """A lista unica. Sem argumentos, le o catalogo, o estado, as medidas (as daqui e as de outras maquinas), as
+    referencias publicadas e os papeis deste cofre."""
     import contrato
     outras = (medidas_de_outras_maquinas() if med is None else {}) if outras is None else outras
+    referencias = (_json(REFERENCIAS) if med is None else None) if referencias is None else referencias
     cat = _json(papeis.CATALOGO) if cat is None else cat
     est = _json(papeis.ESTADO) if est is None else est
     med = _json(MEDIDAS) if med is None else med
@@ -286,14 +367,15 @@ def montar(cat: dict | None = None, est: dict | None = None, med: dict | None = 
         de_busca = m.get("tipo") == "embeddings"
         medidas = medidas_do_modelo(md, motor, de_busca)
         for apelido, de_la in outras.items():
-            la = medidas_do_modelo((de_la.get("modelos") or {}).get(ident) or {}, str(de_la.get("motor") or ""), de_busca)
+            la = medidas_do_modelo((de_la.get("modelos") or {}).get(ident) or {}, str(de_la.get("motor") or ""), de_busca, daqui=False)
             medidas += [e | {"maquina": apelido} for e in la]
         prova = (md.get("qualidade") or {}).get("ferramentas") or {}
         de_conversa = "conversa" in usos or "agente" in usos
         principais = [e for e in medidas if e["variante"] is None]
         modelos.append({
             "id": ident, "nome": str(m.get("nome") or ident), "papeis": usos, "em_uso": em_uso.get(ident, []),
-            "parametros": m.get("parametros"), "motor": m.get("motor"), "licenca": licenca(m),
+            "parametros": m.get("parametros"), "parametros_bi": parametros_bi(m.get("parametros")), "motor": m.get("motor"),
+            "licenca": licenca(m),
             "fabricante": str(m.get("origem") or m.get("repo") or "").split("/")[0], "origem": m.get("origem"),
             "arquivos": arquivos, "bytes": sum(int(a["bytes"] or 0) for a in arquivos if not a.get("em_teste")),
             "capacidades": {
@@ -316,7 +398,7 @@ def montar(cat: dict | None = None, est: dict | None = None, med: dict | None = 
             "papeis": dict(PAPEIS_DE_USO),
             "maquinas": ({MAQUINA: med["maquina"]} if isinstance(med.get("maquina"), dict) else {})
             | {apelido: de_la["maquina"] for apelido, de_la in outras.items() if isinstance(de_la.get("maquina"), dict)},
-            "modelos": modelos}
+            "modelos": modelos} | ({"referencias": publicadas} if (publicadas := referencias_publicadas(referencias)) else {})
 
 
 # ---------- Os cortes da regra, aplicados (a referencia: o Estudio e o produto tem de chegar ao mesmo resultado) ----------
@@ -427,6 +509,8 @@ def main(argv: list[str]) -> int:
         print("\n".join(erros) if erros else f"{arquivo.name}: está no formato {FORMATO}.")
         return 1 if erros else 0
     d = montar()
+    for aviso in avisos_das_referencias(REFERENCIAS):
+        print(f"aviso: {aviso}", file=sys.stderr)
     if "--cortes" in argv:
         print(tabela_dos_cortes(d))
     elif "--salvar" in argv:

@@ -3,9 +3,9 @@
 Um arquivo só para o Cofre e o Estúdio. Ele diz, de cada modelo baixado: a licença, de onde vem cada arquivo, o que foi medido em cada jeito de rodar e em que papéis ele serve. Traz também os cortes da regra de recomendação, para a regra ser a mesma nos dois aplicativos.
 
 - **Onde está:** a Central entrega em `GET /api/lista`. Um retrato em arquivo vai para a ponte junto de cada relatório.
-- **Quem gera:** `dev\ferramentas\lista.py`, a partir de `catalogo\modelos.json` (o catálogo e os cortes), `estado.json` (o que foi baixado, com o SHA-256), `medidas.json` (as medidas) e `papeis.json` (quem ocupa cada papel).
+- **Quem gera:** `dev\ferramentas\lista.py`, a partir de `catalogo\modelos.json` (o catálogo e os cortes), `estado.json` (o que foi baixado, com o SHA-256), `medidas.json` (as medidas daqui), `medidas-APELIDO.json` (as de cada outra máquina medida), `referencias.json` (as medidas publicadas por terceiros) e `papeis.json` (quem ocupa cada papel).
 - **Esquema:** `dev\conformidade\lista-unica.schema.json` (JSON Schema). `lista.py --validar arquivo.json` confere um arquivo.
-- **Regra de leitura:** ignore os campos que você não conhece. O número do formato só muda quando um campo obrigatório muda de sentido.
+- **Regra de leitura:** ignore os campos que você não conhece. O número do formato só muda quando muda um campo obrigatório (os `required` do esquema). Um campo opcional pode mudar de tipo com o mesmo número: confira a versão em `origem.contrato` e as mudanças do contrato marcadas com quebra. Foi o caso de `no_teto`, que era texto até a versão 2026.12.6.
 
 ## O arquivo
 
@@ -14,10 +14,12 @@ Um arquivo só para o Cofre e o Estúdio. Ele diz, de cada modelo baixado: a lic
 | `formato` | `1` |
 | `gerado_em` | a data, como `2026-12-23` |
 | `origem` | quem gerou: o projeto e a versão do contrato |
+| `aviso` | os limites do que a lista diz, em uma frase |
 | `regras` | os cortes da regra de recomendação e o desempate (mais abaixo) |
 | `papeis` | a lista única de papéis, com o que cada nome quer dizer |
 | `maquinas` | as máquinas em que houve medida, cada uma com um nome: `laboratorio` e as outras, medidas com `scripts\medir-este-pc.ps1`. Cada medida aponta para uma |
 | `modelos` | os modelos |
+| `referencias` | medidas publicadas por terceiros, cada uma com a fonte (mais abaixo). Só aparece quando há alguma |
 
 ## Cada modelo
 
@@ -25,6 +27,9 @@ Um arquivo só para o Cofre e o Estúdio. Ele diz, de cada modelo baixado: a lic
 | --- | --- |
 | `id`, `nome` | o identificador (o mesmo do servidor de modelos) e o nome para mostrar |
 | `papeis` | o que o modelo sabe fazer: `conversa`, `agente`, `visao`, `busca`, `transcricao` e os outros de `papeis` |
+| `parametros`, `parametros_bi` | o tamanho do modelo: em texto, para mostrar, e em número, em bilhões de parâmetros, para comparar |
+| `motor` | o programa que roda o modelo, como `llama.cpp` ou `whisper.cpp` |
+| `bytes` | a soma dos arquivos servidos |
 | `em_uso` | os papéis do contrato que ele ocupa agora, como `studio-agente` |
 | `licenca` | `nome`, `spdx`, `pode_vender`, `pode_embutir` e `texto` (onde ler). Em licença própria, `pode_vender` e `pode_embutir` vêm nulos: não assumir |
 | `fabricante`, `origem` | quem fez o modelo e a página dele |
@@ -37,7 +42,7 @@ Um arquivo só para o Cofre e o Estúdio. Ele diz, de cada modelo baixado: a lic
 
 ### Arquivos
 
-Cada arquivo tem `uso` (`pesos`, `imagem`, `mtp` ou `configuracao`), `repositorio`, `revisao` (o commit exato), `caminho`, `bytes`, `sha256` e `oficial`.
+Cada arquivo tem `uso` (`pesos`, `imagem`, `mtp` ou `configuracao`), `repositorio`, `revisao` (o commit exato), `caminho`, `bytes`, `sha256`, `oficial` e `quantizacao` (a do nome do arquivo, como `Q4_0`; nula quando o nome não diz).
 
 `oficial` é verdadeiro quando o repositório é da mesma organização que fez o modelo. Um modelo do Google baixado da página da Unsloth, ou do repositório do próprio motor, tem `oficial` falso.
 
@@ -52,18 +57,22 @@ Uma medida por jeito de rodar e por variante.
 | Campo | O que é |
 | --- | --- |
 | `jeito` | `cuda`, `vulkan` ou `processador`. A prova vale para o jeito em que foi feita |
-| `variante` | nulo na medida principal daquele jeito: é a que a recomendação usa. Com texto, é uma medida ao lado: `sem-mtp`, `com-mtp`, `video-integrado`, `limite-4096`, `4-fios`, ou o motor em que foi feita (`cuda-b13604`, `cpu-b13604`, `vulkan-b13604-mtp`) |
+| `variante` | nulo na medida principal daquele jeito: é a que a recomendação usa. Com texto, é uma medida ao lado: `sem-mtp`, `com-mtp`, `video-integrado`, `limite-4096`, `4-fios`, ou o motor em que foi feita, com o que foi imitado (`cuda-b13604`, `vulkan-b13604-mtp`, `cpu-b13604-avx2-4-fios`). O nome não se repete no mesmo jeito e na mesma máquina: com dois motores medidos, só a medida do mais novo se chama `video-integrado` |
 | `maquina` | o nome de uma das máquinas de `maquinas` |
 | `motor`, `data` | o motor com a versão, e o dia |
 | `grau` | 2: medido em velocidade, memória e provas curtas. 3: medido também nas tarefas reais do Estúdio |
-| `velocidade_e_teto` | verdadeiro nas medidas simuladas (memória de vídeo limitada, menos fios do processador). A divisão da memória é real; a velocidade é teto, não prova |
+| `velocidade_e_teto` | verdadeiro nas medidas simuladas: memória de vídeo limitada, menos fios, ou só as instruções de um processador antigo. A divisão da memória é real; a velocidade é teto, não prova, e por isso a medida principal nunca é um teto. Menos fios só é imitação no laboratório: noutra máquina, são os fios que ela usa, e a velocidade é a dela |
+| `simula` | o que a medida imita, como `4 fios, só AVX2`. Só aparece nas medidas em que este PC faz papel de um mais fraco. Os fios e as instruções são os do imitado; a frequência e a memória RAM continuam as daqui, e por isso o PC de verdade é mais lento |
+| `limite_vram_mb` | a memória de vídeo que a medida imitou, em MiB |
+| `fios` | os fios do processador usados na medida |
+| `mtp` | se a cabeça MTP, que acelera a escrita, estava ligada |
 | `contexto` | os tokens de contexto da medida. A memória depende dele |
 | `raciocinio` | como estava o raciocínio nas provas curtas. Hoje, sempre `desligado` |
 | `carga_s`, `vram_mb`, `ram_mb` | tempo de carga, memória de vídeo e pico de RAM |
 | `leitura_tok_s`, `geracao_tok_s`, `wh_por_pergunta` | conversa: a pergunta padrão, que lê cerca de 600 tokens e gera 128 |
 | `leitura_morna_tok_s`, `geracao_morna_tok_s` | a mesma pergunta feita pela segunda vez, com o motor aquecido. No Vulkan a primeira paga a compilação, e a diferença é grande. As medidas antigas não têm estes campos |
 | `trechos_s`, `dimensao` | busca: um lote de 32 trechos |
-| `vezes_o_tempo_real` | transcrição: segundos de áudio por segundo de trabalho |
+| `vezes_o_tempo_real`, `segundos_de_audio` | transcrição: segundos de áudio por segundo de trabalho, e o tamanho do áudio |
 | `provas` | os acertos de cada prova, como `{"acertos": 5, "total": 5}` |
 
 As provas: `instrucao`, `nao_inventar` e `ferramentas` (cinco itens cada, em português, conferidos por código), `imagem` (três figuras), `busca` (12 perguntas), `busca_de_imagem` (oito figuras), `transcricao` (erro de palavras) e `tarefas_do_estudio` (as tarefas reais de edição, medidas pelo Estúdio). `falhas` lista os itens errados, e `data` e `motor` dizem quando e com que motor as provas curtas foram feitas.
@@ -112,12 +121,34 @@ Como aplicar, para um papel e um jeito de rodar:
 
 `regras.empate` diz como desempatar. Foi combinado com o Estúdio em 23/12/2026:
 
-1. Dois modelos empatam quando a soma dos acertos das rodadas (`acertos_somados`) difere em até `margem_da_soma` do máximo possível. Hoje é 0,067: 2 acertos em 30. `margem_de_acertos` é a margem sobre a mediana, para quem só tem a mediana.
+1. Dois modelos empatam quando a soma dos acertos das rodadas (`acertos_somados`) difere em até `margem_da_soma` do máximo possível. Hoje é 0,067, que em 30 pedidos dá 2,01: até 2 acertos. `margem_de_acertos` é a margem sobre a mediana, para quem só tem a mediana.
 2. No grupo empatado, vem primeiro quem tem prova no jeito de rodar daquela máquina.
-3. Se a prova está no teto, ela deixou de separar os modelos, e vale `no_teto`: `maior`, o modelo maior primeiro. Está no teto quando o melhor do grupo fica a menos de uma margem do máximo.
-4. Abaixo do teto vale `desempate`: ganha o que pede menos memória e, depois, o mais rápido.
+3. Se a prova está no teto, ela deixou de separar os modelos, e vale `no_teto`, uma lista lida em ordem: `maior`, o de maior `parametros_bi`, e não o de maior arquivo; `velocidade`, do mesmo tamanho, o de maior `geracao_tok_s` na medida principal daquele jeito de rodar. Está no teto quando falta ao melhor do grupo, para o máximo, menos que uma margem: 28 de 30 já está no teto, 27 não.
+4. Abaixo do teto vale `desempate`: `memoria`, o que ocupa menos memória naquele jeito de rodar, com placa e RAM somadas quando o modelo se divide; depois `velocidade`, a mesma do item 3.
 
 A função `aplicar_cortes` só aplica os cortes. O desempate é feito por quem recomenda.
+
+## Medidas publicadas por terceiros
+
+`referencias` traz medidas que outras pessoas publicaram, em máquinas que o laboratório não tem. Moram em `catalogo\referencias.json`, onde a relação se chama `referencias`; na lista ela se chama `itens`. No topo vêm também `o_que_e`, `lido_em`, `como_usar` e `anotacoes`. Uma referência que não cabe no esquema fica fora da lista, e `lista.py` avisa qual e por quê.
+
+**Referência não é prova.** Ela não entra em `medidas`, não entra nos cortes e `aplicar_cortes` não a lê. Serve para escolher o que tentar primeiro e para dizer o que esperar, antes da primeira medida na máquina da pessoa. Depois da medida, vale o número medido. O que sai delas, faixa por faixa, está em `docs\FAIXAS-DE-PC.md`.
+
+| Campo | O que é |
+| --- | --- |
+| `id` | o nome da referência |
+| `maquina` | o que a fonte diz da máquina, só com os campos que se conhecem: `tipo`, `processador`, `ano`, `nucleos`, `instrucoes`, `ram` (texto livre, como `16 GB DDR5`), `placa` e `vram_mb` (a memória da placa, em MiB). Ano, núcleos, instruções e a memória da placa podem ser anotação do laboratório, tirada da ficha da peça |
+| `modelo` | o `id` do modelo do cofre. Nulo quando a fonte mediu outro modelo: serve só para comparar uma placa com outra |
+| `arquivo`, `mesmo_arquivo` | o arquivo que a fonte usou, e se é o mesmo que o cofre usa. Outro arquivo do mesmo modelo tem outra velocidade |
+| `jeito`, `fios`, `motor`, `como` | como a fonte rodou e mediu. `jeito`, `motor` e `arquivo` vêm nulos quando a fonte não diz: nunca é palpite |
+| `leitura_tok_s`, `geracao_tok_s` | os números da fonte. A geração pode vir como dois números: do menor ao maior que a fonte mediu |
+| `geracao_com_cabeca_mtp_tok_s` | a mesma máquina com a cabeça MTP ligada |
+| `geracao_no_modo_economia_tok_s` | a faixa com o notebook no modo de economia de energia |
+| `vezes_o_tempo_real`, `segundos_de_audio` | transcrição: segundos de áudio por segundo de trabalho, e o tamanho do áudio. Abaixo de 1, demora mais que o próprio áudio |
+| `vram_mb` | a memória de vídeo que a fonte anotou, em MiB |
+| `nota` | o que limita o número: sistema, perfil de energia, rodada única, parte do modelo fora da placa |
+| `fonte` | `titulo`, `autor`, `url` (a página em que o número foi lido) e `data`, que pode vir inteira, com ano e mês, só com o ano, ou nula em página que muda sem datar cada número. Quando a página lida é cópia de outra, `origem` traz o endereço do original. `licenca` aparece quando a fonte declara a dos números |
+| `conferido` | quanto da página foi lido, e quantas vezes |
 
 ## O que mudou em relação à proposta do plano
 

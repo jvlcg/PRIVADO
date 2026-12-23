@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "lista-unica-de-modelos-1",
   "title": "Lista única de modelos, formato 1",
-  "description": "Um arquivo só para o Cofre e o Estúdio: os modelos, de onde vêm, a licença, o que cada um mediu em cada jeito de rodar e os cortes da regra de recomendação. Quem lê ignora os campos que não conhece. Só muda de número (formato) quando um campo obrigatório muda de sentido.",
+  "description": "Um arquivo só para o Cofre e o Estúdio: os modelos, de onde vêm, a licença, o que cada um mediu em cada jeito de rodar e os cortes da regra de recomendação. Quem lê ignora os campos que não conhece. O formato só muda de número quando muda um campo obrigatório (os required daqui). Um campo opcional pode mudar de tipo com o mesmo número: origem.contrato diz a versão do contrato que gerou a lista, e a mudança vem marcada com quebra nas mudanças dele.",
   "type": "object",
   "required": ["formato", "gerado_em", "regras", "maquinas", "modelos"],
   "properties": {
@@ -25,9 +25,71 @@
       "description": "As máquinas em que houve medida. Cada medida aponta para uma delas pelo nome.",
       "additionalProperties": { "$ref": "#/$defs/maquina" }
     },
-    "modelos": { "type": "array", "items": { "$ref": "#/$defs/modelo" } }
+    "modelos": { "type": "array", "items": { "$ref": "#/$defs/modelo" } },
+    "referencias": {
+      "type": "object",
+      "description": "Medidas publicadas por terceiros, cada uma com a fonte. Só aparece quando há alguma. Não são prova e não entram em medidas nem nos cortes.",
+      "required": ["itens"],
+      "properties": {
+        "o_que_e": { "type": "string" },
+        "lido_em": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "como_usar": { "type": "string" },
+        "anotacoes": { "type": "string" },
+        "itens": { "type": "array", "items": { "$ref": "#/$defs/referencia" } }
+      }
+    }
   },
   "$defs": {
+    "referencia": {
+      "type": "object",
+      "description": "Uma medida publicada por terceiro. Não é medida do laboratório: dá a ordem de grandeza numa máquina que ele não tem.",
+      "required": ["id", "maquina", "jeito", "fonte", "conferido"],
+      "properties": {
+        "id": { "type": "string" },
+        "maquina": {
+          "type": "object",
+          "description": "O que a fonte diz da máquina. Só vêm os campos que se conhecem. Ano, núcleos, instruções e a memória da placa podem ser anotação do laboratório, tirada da ficha da peça.",
+          "properties": {
+            "tipo": { "type": "string", "description": "notebook, desktop ou outro, em texto." },
+            "processador": { "type": "string" },
+            "ano": { "type": "integer", "description": "O ano da peça mais fraca que a fonte cita." },
+            "nucleos": { "type": "integer", "minimum": 1 },
+            "instrucoes": { "type": "string", "description": "As instruções do processador que o motor aproveita, como AVX2." },
+            "ram": { "type": "string", "description": "Texto livre, como a fonte escreve: 16 GB DDR5, LPDDR5-5200." },
+            "placa": { "type": "string" },
+            "vram_mb": { "type": "integer", "minimum": 0, "description": "A memória da placa, em MiB." }
+          }
+        },
+        "modelo": { "type": ["string", "null"], "description": "O id do modelo do cofre a que a medida se refere; nulo quando o modelo medido não é do cofre." },
+        "arquivo": { "type": ["string", "null"], "description": "O arquivo que a fonte usou; nulo quando ela não diz." },
+        "mesmo_arquivo": { "type": "boolean", "description": "Verdadeiro quando a fonte usou o mesmo arquivo que o cofre." },
+        "jeito": { "enum": ["cuda", "vulkan", "processador", null], "description": "Nulo quando a fonte não diz como rodou: ninguém supõe." },
+        "fios": { "type": ["integer", "null"] },
+        "motor": { "type": ["string", "null"], "description": "Nulo quando a fonte não diz." },
+        "como": { "type": ["string", "null"], "description": "Como a fonte mediu." },
+        "leitura_tok_s": { "type": ["number", "null"] },
+        "geracao_tok_s": { "type": ["number", "array", "null"], "items": { "type": "number" }, "description": "Um número, ou a faixa do menor ao maior que a fonte mediu." },
+        "geracao_com_cabeca_mtp_tok_s": { "type": ["number", "null"], "description": "A mesma máquina com a cabeça MTP ligada." },
+        "geracao_no_modo_economia_tok_s": { "type": ["array", "null"], "items": { "type": "number" }, "description": "A faixa com o notebook no modo de economia de energia." },
+        "vezes_o_tempo_real": { "type": ["number", "null"], "description": "Transcrição: segundos de áudio por segundo de trabalho. Abaixo de 1, demora mais que o próprio áudio." },
+        "segundos_de_audio": { "type": ["number", "null"] },
+        "vram_mb": { "type": ["integer", "null"] },
+        "nota": { "type": ["string", "null"] },
+        "fonte": {
+          "type": "object",
+          "required": ["titulo", "url"],
+          "properties": {
+            "titulo": { "type": "string" },
+            "autor": { "type": ["string", "null"] },
+            "data": { "type": ["string", "null"], "pattern": "^\\d{4}(-\\d{2}(-\\d{2})?)?$", "description": "A data da medida ou da página: inteira, só ano e mês, ou só o ano. Nula em página que muda e não diz a data de cada número." },
+            "url": { "type": "string", "pattern": "^https://", "description": "A página em que o número foi lido." },
+            "origem": { "type": "string", "pattern": "^https://", "description": "Quando a página lida é uma cópia: o endereço do original." },
+            "licenca": { "type": "string", "description": "A licença dos números, quando a fonte a declara." }
+          }
+        },
+        "conferido": { "type": "string", "description": "Quanto da página foi lido: inteira, ou em parte." }
+      }
+    },
     "regras": {
       "type": "object",
       "required": ["cortes", "empate"],
@@ -42,9 +104,9 @@
           "required": ["margem_de_acertos", "desempate"],
           "properties": {
             "margem_de_acertos": { "type": "integer", "minimum": 0 },
-            "desempate": { "type": "array", "items": { "enum": ["memoria", "velocidade"] }, "description": "Abaixo do teto: o que pede menos memória e, depois, o mais rápido." },
-            "margem_da_soma": { "type": "number", "minimum": 0, "maximum": 1, "description": "Dois modelos empatam quando a soma dos acertos das rodadas difere em até esta fração do máximo possível. 0,067 são 2 acertos em 30." },
-            "no_teto": { "enum": ["maior"], "description": "Com a prova no teto (o melhor do grupo empatado a menos de uma margem do máximo), ela deixou de separar os modelos: o maior vem primeiro." },
+            "desempate": { "type": "array", "items": { "enum": ["memoria", "velocidade"] }, "description": "Abaixo do teto. memoria: o que ocupa menos memória naquele jeito de rodar, com placa e RAM somadas quando o modelo se divide. velocidade: depois, o de maior geracao_tok_s na medida principal." },
+            "margem_da_soma": { "type": "number", "minimum": 0, "maximum": 1, "description": "Dois modelos empatam quando a soma dos acertos das rodadas difere em até esta fração do máximo possível. Com 0,067 e 30 pedidos dá 2,01: até 2 acertos." },
+            "no_teto": { "type": "array", "items": { "enum": ["maior", "velocidade"] }, "description": "Com a prova no teto ela deixou de separar os modelos, e vale esta ordem. maior: o de maior parametros_bi, e não o de maior arquivo. velocidade: do mesmo tamanho, o de maior geracao_tok_s na medida principal daquele jeito de rodar. Está no teto quando o que falta ao melhor do grupo para o máximo é menos que margem_da_soma do máximo: 28 de 30 já está, 27 não." },
             "nota": { "type": "string" }
           }
         }
@@ -96,28 +158,30 @@
       "required": ["jeito", "variante", "maquina", "motor", "data", "grau", "velocidade_e_teto"],
       "properties": {
         "jeito": { "enum": ["cuda", "vulkan", "processador"], "description": "O jeito de rodar. A prova vale para o jeito em que foi feita." },
-        "variante": { "type": ["string", "null"], "description": "Nulo: a medida principal daquele jeito naquela máquina, a que a recomendação usa. Com texto: uma medida ao lado (sem a cabeça MTP, vídeo integrado, memória limitada, menos fios)." },
+        "variante": { "type": ["string", "null"], "description": "Nulo: a medida principal daquele jeito naquela máquina, a que a recomendação usa; teto nunca é a principal. Com texto: uma medida ao lado (sem a cabeça MTP, vídeo integrado, memória limitada, menos fios, só as instruções de um processador antigo, outro motor). Não se repete no mesmo jeito e na mesma máquina." },
         "maquina": { "type": "string", "description": "Nome de uma das máquinas de maquinas." },
         "motor": { "type": "string", "description": "O motor e a versão, como llama.cpp b12138." },
         "data": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
         "grau": { "enum": [2, 3], "description": "2: medido em velocidade, memória e provas curtas. 3: medido também nas tarefas reais do Estúdio." },
-        "velocidade_e_teto": { "type": "boolean", "description": "Verdadeiro em medida simulada (memória de vídeo limitada, menos fios): a divisão da memória é real, a velocidade é teto, não prova." },
-        "limite_vram_mb": { "type": ["integer", "null"] },
-        "fios": { "type": ["integer", "null"], "description": "Fios do processador usados, quando a medida os limitou." },
+        "velocidade_e_teto": { "type": "boolean", "description": "Verdadeiro quando a medida imita uma máquina mais fraca: memória de vídeo limitada, menos fios, ou só as instruções de um processador antigo. A divisão da memória é real; a velocidade é teto, não prova." },
+        "limite_vram_mb": { "type": ["integer", "null"], "description": "A memória de vídeo que a medida imitou, em MiB." },
+        "fios": { "type": ["integer", "null"], "description": "Fios do processador usados na medida." },
         "contexto": { "type": ["integer", "null"], "description": "Tokens de contexto em que a medida foi feita: a memória depende dele." },
         "raciocinio": { "type": ["string", "null"], "description": "Como estava o raciocínio nas provas curtas: desligado, ligado ou nulo quando não há prova." },
-        "mtp": { "type": ["boolean", "null"] },
+        "mtp": { "type": ["boolean", "null"], "description": "Se a medida foi feita com a cabeça MTP ligada." },
         "carga_s": { "type": ["number", "null"] },
         "vram_mb": { "type": ["integer", "null"] },
         "ram_mb": { "type": ["integer", "null"], "description": "Pico de memória RAM do motor." },
         "leitura_tok_s": { "type": ["number", "null"] },
         "geracao_tok_s": { "type": ["number", "null"] },
         "wh_por_pergunta": { "type": ["number", "null"] },
+        "simula": { "type": ["string", "null"], "description": "O que a medida imita, quando foi feita nesta máquina de propósito mais fraca: menos fios, ou só as instruções de um processador antigo. Vem sempre com velocidade_e_teto verdadeiro." },
         "leitura_morna_tok_s": { "type": ["number", "null"], "description": "A leitura na segunda vez que a mesma pergunta é feita, com o motor aquecido. No Vulkan, a primeira pergunta paga a compilação." },
         "geracao_morna_tok_s": { "type": ["number", "null"], "description": "A geração na segunda vez que a mesma pergunta é feita, com o motor aquecido." },
         "trechos_s": { "type": ["number", "null"], "description": "Busca: trechos por segundo, num lote de 32." },
         "dimensao": { "type": ["integer", "null"] },
         "vezes_o_tempo_real": { "type": ["number", "null"], "description": "Transcrição: segundos de áudio por segundo de trabalho." },
+        "segundos_de_audio": { "type": ["number", "null"], "description": "Transcrição: o tamanho do áudio da medida." },
         "provas": { "$ref": "#/$defs/provas" }
       }
     },
@@ -150,6 +214,9 @@
             "ferramentas_versao": { "type": ["integer", "null"], "description": "A versão das ferramentas do Diretor do Estúdio com que a nota foi medida. Nota de versão diferente não se compara." },
             "como": { "type": "string", "description": "Como o modelo rodou: inteiro na placa, ou dividido com a RAM." },
             "outras": { "type": "array", "description": "Outras medidas do mesmo modelo no mesmo jeito (com limite de raciocínio, mais antigas)." },
+            "motor": { "type": "string", "description": "O motor com que o Estúdio rodou as tarefas." },
+            "revisao": { "type": "string", "description": "O commit do repositório do arquivo medido." },
+            "contrato": { "type": "string", "description": "A versão do contrato em que a rodada foi feita." },
             "fonte": { "type": "string" },
             "quando": { "type": "string" }
           }
@@ -167,13 +234,14 @@
         "nome": { "type": "string" },
         "papeis": { "type": "array", "items": { "type": "string" }, "description": "O que o modelo sabe fazer, pelos nomes de papeis." },
         "em_uso": { "type": "array", "items": { "type": "string" }, "description": "Os papéis do contrato que este modelo ocupa agora." },
-        "parametros": { "type": ["string", "null"] },
+        "parametros": { "type": ["string", "null"], "description": "O tamanho do modelo em texto, para mostrar." },
+        "parametros_bi": { "type": ["number", "null"], "description": "O tamanho em número, em bilhões de parâmetros: o primeiro número de parametros. É o que maior compara, em regras.empate.no_teto." },
         "motor": { "type": ["string", "null"] },
         "licenca": { "$ref": "#/$defs/licenca" },
         "fabricante": { "type": "string", "description": "A organização que fez o modelo." },
         "origem": { "type": ["string", "null"], "description": "A página do modelo no fabricante, como organização/nome." },
         "arquivos": { "type": "array", "items": { "$ref": "#/$defs/arquivo" } },
-        "bytes": { "type": "integer", "minimum": 0 },
+        "bytes": { "type": "integer", "minimum": 0, "description": "A soma dos arquivos servidos, sem os que estão em teste." },
         "capacidades": {
           "type": "object",
           "required": ["ferramentas", "em_paralelo", "imagem", "contexto_max", "raciocinio"],
