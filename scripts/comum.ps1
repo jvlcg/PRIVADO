@@ -338,12 +338,20 @@ function Nova-Chave([string]$prefixo) {
     return $prefixo + ([Convert]::ToBase64String($bytes) -replace '[+/=]', '')
 }
 function Chaves-Servidor {
-    $linhas = @('# Gerado por iniciar-servidor.ps1. Nao edite: mude chave-api.txt ou rode chave-estudio.ps1.', (Chave-Api))
-    if (Test-Path -LiteralPath $ArquivoChaveEstudio) {
-        $estudio = (Get-Content -LiteralPath $ArquivoChaveEstudio -TotalCount 1).Trim()
-        if ($estudio) { $linhas += $estudio }
+    # O arquivo leva so chaves de verdade, uma por linha: nada de comentario, cabecalho ou linha vazia. Uma linha a
+    # mais poderia valer como chave numa versao do servidor que nao a pulasse, e este script e publico.
+    # (Arquivo gerado: para mudar as chaves, mude chave-api.txt ou rode chave-estudio.ps1.)
+    $principal = [string](Chave-Api)
+    if (-not $principal -or $principal.StartsWith('#')) {
+        throw 'catalogo\chave-api.txt esta vazio ou invalido: mova o arquivo para _para-apagar e rode de novo (outra chave e criada).'
     }
-    [IO.File]::WriteAllLines($ArquivoChavesServidor, $linhas, (New-Object Text.UTF8Encoding $false))
+    $linhas = @($principal)
+    if (Test-Path -LiteralPath $ArquivoChaveEstudio) {
+        $estudio = [string](Get-Content -LiteralPath $ArquivoChaveEstudio -TotalCount 1)
+        if ($estudio) { $estudio = $estudio.Trim() }
+        if ($estudio -and -not $estudio.StartsWith('#') -and $estudio -ne $principal) { $linhas += $estudio }
+    }
+    [IO.File]::WriteAllLines($ArquivoChavesServidor, [string[]]$linhas, (New-Object Text.UTF8Encoding $false))
     return $ArquivoChavesServidor
 }
 

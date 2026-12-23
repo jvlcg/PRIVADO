@@ -24,6 +24,8 @@ if ($Remover) {
         Move-Item -LiteralPath $ArquivoChaveEstudio -Destination (Join-Path $lixo ("chave-estudio-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))) -Force
         Ok 'Chave do Estudio tirada (o arquivo foi para _para-apagar).'
     } else { Info 'Nao havia chave do Estudio.' }
+    # O arquivo de chaves do servidor e refeito ja sem a do Estudio (o servidor aberto ainda a aceita ate reiniciar).
+    try { [void](Chaves-Servidor) } catch { Aviso $_.Exception.Message }
     [Environment]::SetEnvironmentVariable($nomeVariavel, $null, 'User')
     Ok "Variavel $nomeVariavel apagada."
     Info 'Feche e ligue o chat (menu 11 e depois 2) para a chave antiga parar de valer.'
@@ -34,6 +36,8 @@ $existia = Test-Path -LiteralPath $ArquivoChaveEstudio
 if ($Trocar -or -not $existia) {
     if ($Variavel -or $Trocar) {
         [IO.File]::WriteAllText($ArquivoChaveEstudio, (Nova-Chave 'estudio-'), (New-Object Text.UTF8Encoding $false))
+        # O arquivo de chaves do servidor acompanha: so as chaves que valem agora, uma por linha.
+        try { [void](Chaves-Servidor) } catch { Aviso $_.Exception.Message }
         if ($existia) { Ok 'Chave nova criada. A antiga para de valer quando o chat reiniciar.' } else { Ok 'Chave criada.' }
     }
 }
@@ -42,7 +46,11 @@ if (-not (Test-Path -LiteralPath $ArquivoChaveEstudio)) {
     Info 'Ainda nao ha chave do Estudio. Para criar: .\chave-estudio.ps1 -Variavel'
     return
 }
-$chave = (Get-Content -LiteralPath $ArquivoChaveEstudio -TotalCount 1).Trim()
+$chave = ([string](Get-Content -LiteralPath $ArquivoChaveEstudio -TotalCount 1)).Trim()
+if (-not $chave) {
+    Aviso 'catalogo\chave-estudio.txt esta vazio. Para criar outra chave: .\chave-estudio.ps1 -Trocar -Variavel'
+    return
+}
 if ($Variavel) {
     [Environment]::SetEnvironmentVariable($nomeVariavel, $chave, 'User')
     Ok "Variavel de usuario $nomeVariavel gravada."

@@ -49,8 +49,9 @@ if (Test-Path -LiteralPath $ArquivoChave) {
     if (-not $ignorada) { Problema 'catalogo\chave-api.txt nao esta no .gitignore' ; $achados++ }
 }
 # A chave do Estudio e o arquivo que junta as chaves para o servidor: mesma regra da chave principal.
+$chaveEstudio = ''
 if (Test-Path -LiteralPath $ArquivoChaveEstudio) {
-    $chaveEstudio = (Get-Content -LiteralPath $ArquivoChaveEstudio -TotalCount 1).Trim()
+    $chaveEstudio = ([string](Get-Content -LiteralPath $ArquivoChaveEstudio -TotalCount 1)).Trim()
     if ($chaveEstudio) {
         foreach ($a in @(Select-String -LiteralPath $textos -Pattern $chaveEstudio -SimpleMatch -ErrorAction SilentlyContinue)) {
             Problema "a chave do Estudio esta em $(Caminho-Relativo $a.Path), linha $($a.LineNumber)"; $achados++
@@ -64,6 +65,24 @@ try {
         if ($LASTEXITCODE -ne 0) { Problema "$segredo nao esta no .gitignore"; $achados++ }
     }
 } finally { Pop-Location }
+# O arquivo de chaves do servidor so pode ter chaves de verdade. Uma linha que nao e chave (comentario, cabecalho,
+# linha vazia) poderia ser aceita como chave por uma versao do servidor que nao a pulasse: seria uma senha publica.
+if (Test-Path -LiteralPath $ArquivoChavesServidor) {
+    $principal = ''
+    if (Test-Path -LiteralPath $ArquivoChave) { $principal = ([string](Get-Content -LiteralPath $ArquivoChave -TotalCount 1)).Trim() }
+    $atuais = @($principal, $chaveEstudio | Where-Object { $_ })
+    $numero = 0
+    foreach ($linha in @(Get-Content -LiteralPath $ArquivoChavesServidor)) {
+        $numero++
+        $linha = [string]$linha
+        if ($atuais -ccontains $linha) { continue }
+        if ($linha.Length -lt 16 -or $linha -match '[\s#]') {
+            Problema "catalogo\chaves-servidor.txt, linha ${numero}: nao e uma chave (feche e ligue o chat: o arquivo e refeito so com as chaves)"; $achados++
+        } else {
+            Aviso "catalogo\chaves-servidor.txt, linha ${numero}: chave antiga, que deixa de valer quando o chat reiniciar"
+        }
+    }
+}
 if ($achados -eq 0) { Ok "nenhum segredo em $($textos.Count) arquivos" }
 if ($SoSegredos) { exit [int]($problemas.Count -gt 0) }
 
