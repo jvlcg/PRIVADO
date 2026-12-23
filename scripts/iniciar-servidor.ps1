@@ -116,7 +116,17 @@ Mostrar-Estimativa 'chat' "$(Texto-Estimativa 'chat'); parado, so o PC ligado ($
 $argumentos = @('--models-preset', $arqIni, '--models-max', "$Carregados", '--host', $ip, '--port', "$Porta", '--cors-origins', 'localhost')
 # Folga de 1 GB: antes de faltar memoria na placa (o ComfyUI ou um jogo aberto tambem usam), o roteador
 # descarrega o modelo menos usado em vez de travar. So existe a partir da build b12000 (novembro de 2026).
-if ((& $exe --help 2>&1 | Out-String).Contains('--models-memory-margin')) { $argumentos += @('--models-memory-margin', '1024') }
+$ajuda = (& $exe --help 2>&1 | Out-String)
+if ($ajuda.Contains('--models-memory-margin')) { $argumentos += @('--models-memory-margin', '1024') }
+# Registro em arquivo, um por partida (logs\servidor-de-modelos-AAAA-MM-DD_HHMMSS.log). A janela so guarda as
+# ultimas 3.000 linhas: com o arquivo, uma queda de madrugada deixa rastro. Na verbosidade padrao o servidor
+# registra tempos e avisos, nunca o texto dos pedidos nem a chave (conferido em 23/12/2026).
+if ($ajuda.Contains('--log-file')) {
+    New-Item -ItemType Directory -Force -Path $PastaLogs | Out-Null
+    $arqLog = Join-Path $PastaLogs ("servidor-de-modelos-{0}.log" -f (Get-Date -Format 'yyyy-MM-dd_HHmmss'))
+    $argumentos += @('--log-file', $arqLog, '--log-colors', 'off')   # sem cores: o arquivo abre limpo no Bloco de Notas
+    Info "Registro: $(Caminho-Relativo $arqLog)"
+}
 # Agente do Cofre: as bibliotecas offline viram ferramentas (MCP) que o chat e os agentes podem chamar.
 # So a biblioteca padrao do Python, entao basta o Python do cofre; nada de shell nem escrita em arquivos.
 $python = Get-ChildItem -LiteralPath (Join-Path $PastaMotores 'python') -Filter 'python.exe' -Recurse -ErrorAction SilentlyContinue |

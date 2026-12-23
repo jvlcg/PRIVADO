@@ -22,11 +22,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import papeis  # noqa: E402
 
-VERSAO = "2026.12.3"
+VERSAO = "2026.12.4"
 GRUPO = "Studio"  # os papeis que o contrato promete (grupo em catalogo\papeis.json)
 
 # A mais nova primeiro. "quebra": quem usava a versao anterior precisa mudar algo.
 MUDANCAS = [
+    {"versao": "2026.12.4", "data": "2026-12-23", "quebra": False,
+     "texto": "Documentado o limite de raciocínio por pedido na porta 8080: reasoning_budget_tokens. Evita o raciocínio que gasta o max_tokens e volta sem resposta."},
     {"versao": "2026.12.3", "data": "2026-12-23", "quebra": False,
      "texto": "Reserva com prioridade 3 a 7: também conta como em uso o modelo que atendeu um pedido nos últimos 2 segundos (agente no meio de uma tarefa). A resposta é 409 OCUPADO."},
     {"versao": "2026.12.3", "data": "2026-12-23", "quebra": False,
@@ -165,7 +167,7 @@ MODELOS_8080 = {
     "formato": "OpenAI: /v1/chat/completions e /v1/embeddings",
     "chave": "Authorization: Bearer <chave>. Sem ela: 401. /health responde sem chave.",
     "model": "o nome do papel",
-    "raciocinio": "Vem ligado e gasta o max_tokens. Para resposta direta: chat_template_kwargs: {enable_thinking: false}. Com raciocínio, use 1500 tokens ou mais. O raciocínio vem em reasoning_content, não em content.",
+    "raciocinio": "Vem ligado e gasta o max_tokens. Para resposta direta: chat_template_kwargs: {enable_thinking: false}. Com raciocínio, mande também reasoning_budget_tokens (por exemplo 600): passado esse tanto, o modelo é levado a responder. Sem o limite, um raciocínio que não termina volta com content vazio. O raciocínio vem em reasoning_content, não em content.",
     "imagem": "image_url com data:image/png;base64,... dentro de content. file:// é recusado.",
     "embeddings": "Vetores já normalizados. O parâmetro dimensions é ignorado. Guarde o id do modelo junto do índice.",
     "descarga": "Modelo parado sai da memória em 15 minutos e volta no pedido seguinte: use tempo limite de 60 s ou mais.",

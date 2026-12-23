@@ -686,6 +686,8 @@ def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = Fals
         v["ram_pico_mb"] = _ram_pico_mb(processo)
     if proprio:
         v["mtp"] = com_mtp
+    if proprio or limite_mb:
+        v["placa_antes_mb"] = antes  # acima de uns 2.500 MB, outro programa ja estava usando a placa
     intrusos = no_roteador() if (proprio or limite_mb) else []
     if intrusos:  # outro programa carregou modelo no meio: velocidade e memoria desta rodada nao valem
         v["contaminada"] = intrusos

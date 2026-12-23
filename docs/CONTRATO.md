@@ -1,4 +1,4 @@
-# Contrato do Cofre, versão 2026.12.3
+# Contrato do Cofre, versão 2026.12.4
 
 Gerado por `dev\ferramentas\contrato.py --md`. Não edite à mão: mude o `contrato.py` e gere de novo. A Central serve o mesmo conteúdo em `GET /api/contrato`.
 
@@ -38,7 +38,7 @@ O modelo de cada papel, com contexto, ferramentas, imagem e memória, está em `
 - **formato:** OpenAI: /v1/chat/completions e /v1/embeddings
 - **chave:** Authorization: Bearer <chave>. Sem ela: 401. /health responde sem chave.
 - **model:** o nome do papel
-- **raciocinio:** Vem ligado e gasta o max_tokens. Para resposta direta: chat_template_kwargs: {enable_thinking: false}. Com raciocínio, use 1500 tokens ou mais. O raciocínio vem em reasoning_content, não em content.
+- **raciocinio:** Vem ligado e gasta o max_tokens. Para resposta direta: chat_template_kwargs: {enable_thinking: false}. Com raciocínio, mande também reasoning_budget_tokens (por exemplo 600): passado esse tanto, o modelo é levado a responder. Sem o limite, um raciocínio que não termina volta com content vazio. O raciocínio vem em reasoning_content, não em content.
 - **imagem:** image_url com data:image/png;base64,... dentro de content. file:// é recusado.
 - **embeddings:** Vetores já normalizados. O parâmetro dimensions é ignorado. Guarde o id do modelo junto do índice.
 - **descarga:** Modelo parado sai da memória em 15 minutos e volta no pedido seguinte: use tempo limite de 60 s ou mais.
@@ -267,6 +267,7 @@ Confira contrato a cada uso. Se for mais novo que o último que você testou, le
 
 | Data | Versão | Quebra | Mudança |
 | --- | --- | --- | --- |
+| 2026-12-23 | 2026.12.4 | não | Documentado o limite de raciocínio por pedido na porta 8080: reasoning_budget_tokens. Evita o raciocínio que gasta o max_tokens e volta sem resposta. |
 | 2026-12-23 | 2026.12.3 | não | Reserva com prioridade 3 a 7: também conta como em uso o modelo que atendeu um pedido nos últimos 2 segundos (agente no meio de uma tarefa). A resposta é 409 OCUPADO. |
 | 2026-12-23 | 2026.12.3 | não | Reserva: quando é preciso tirar um modelo da memória, sai o menor que resolve. O agente fica, se tirar a busca basta. |
 | 2026-12-23 | 2026.12.3 | não | As medidas do Cofre pedem a placa pela reserva, como qualquer programa, e não tiram mais modelo da memória por conta própria. |

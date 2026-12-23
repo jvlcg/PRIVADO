@@ -500,10 +500,14 @@ O que outro programa pode esperar do cofre está num contrato com número de ver
 Disponível = total − 512 MB de folga − o maior entre o que está em uso e a soma das reservas. A prioridade diz o que a Central pode fazer quando falta espaço:
 
 - **0 a 2, ou `descarregar: false`:** usa só o que está livre.
-- **3 a 7:** tira da memória os modelos parados do chat, o maior primeiro e só os necessários, e o que o ComfyUI parado guarda. Se um modelo estiver respondendo, recusa com `OCUPADO`.
+- **3 a 7:** tira da memória os modelos parados do chat e o que o ComfyUI parado guarda. Sai o menor modelo que resolve (o agente fica, se tirar a busca basta). Com um modelo em uso, recusa com `OCUPADO`. "Em uso" é estar respondendo, ou ter atendido um pedido nos últimos 2 segundos: um agente para um instante entre um passo e o seguinte.
 - **8 a 10:** tira mesmo com um modelo respondendo.
 
-Antes de tirar qualquer coisa, a Central confere se isso resolveria: pedido que não vai caber é negado sem mexer em nada. Uma reserva nunca derruba outra. O modo jogo nega todas. Cada reserva vence sozinha. O ComfyUI só reserva a placa (8 GB) enquanto tem trabalho na fila. As reservas ficam na memória da Central: fechá-la apaga todas. A reserva é um acordo entre programas: o servidor de modelos não a consulta.
+Antes de tirar qualquer coisa, a Central confere se isso resolveria: pedido que não vai caber é negado sem mexer em nada. Logo antes de tirar cada modelo, ela confere de novo se ele começou a responder: tirar um modelo no meio de um pedido derruba o pedido (erro 500 para quem pediu). Uma reserva nunca derruba outra. O modo jogo nega todas. Cada reserva vence sozinha. O ComfyUI só reserva a placa (8 GB) enquanto tem trabalho na fila. As reservas ficam na memória da Central: fechá-la apaga todas. A reserva é um acordo entre programas: o servidor de modelos não a consulta.
+
+**Placa cheia** (medido em 23/12/2026): com o agente e a busca na memória (11,6 GB de 12,3) e outro programa forçando mais memória, nada caiu. O Windows passa o excesso para a memória compartilhada; quem chegou por último fica lento. Um programa que não segue a reserva (um jogo, outro aplicativo de IA) pode encher a placa assim mesmo.
+
+**Registro do servidor de modelos:** cada partida grava um arquivo em `A:\logs\servidor-de-modelos-AAAA-MM-DD_HHMMSS.log`, com tempos, cargas e avisos, sem o texto dos pedidos nem a chave. A janela do servidor só guarda as últimas 3.000 linhas; o arquivo guarda tudo.
 
 **Relatório para o Estúdio:** cada mudança que afeta quem usa o cofre vira um arquivo em `A:\logs\estudio\` (fora do git), no formato combinado com o Estúdio.
 

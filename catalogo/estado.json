@@ -559,6 +559,84 @@
                                             "local":  "nucleo",
                                             "repo_sha":  "980b060c40a8539ac159e0501a3e0f66a6365af3",
                                             "repo_modificado":  "2026-07-17T12:37:30.000Z"
+                                        },
+                    "gemma-4-12b-qat-google":  {
+                                                   "completo":  true,
+                                                   "repo":  "google/gemma-4-12B-it-qat-q4_0-gguf",
+                                                   "arquivos":  {
+                                                                    "gemma-4-12b-it-qat-q4_0.gguf":  {
+                                                                                                         "destino":  "modelos\\llm\\gemma-4-12b-qat-google\\gemma-4-12b-it-qat-q4_0.gguf",
+                                                                                                         "tamanho":  6975879296,
+                                                                                                         "sha256":  "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b",
+                                                                                                         "baixado_em":  "2026-12-23T01:27:28"
+                                                                                                     },
+                                                                    "mmproj-gemma-4-12b-it-qat-q4_0.gguf":  {
+                                                                                                                "destino":  "modelos\\llm\\gemma-4-12b-qat-google\\mmproj-gemma-4-12b-it-qat-q4_0.gguf",
+                                                                                                                "tamanho":  175115616,
+                                                                                                                "sha256":  "cb018338a7538a9814d994bfe54644c71eb7ed54e31eae2f721e45fd3c260da7",
+                                                                                                                "baixado_em":  "2026-12-23T01:27:34"
+                                                                                                            }
+                                                                },
+                                                   "local":  "nucleo",
+                                                   "repo_sha":  "29d097773436b69ff9feafd636ab4cf873786537",
+                                                   "repo_modificado":  "2026-07-17T21:24:41.000Z"
+                                               },
+                    "embeddinggemma-2":  {
+                                             "completo":  true,
+                                             "repo":  "ggml-org/embeddinggemma-2-GGUF",
+                                             "arquivos":  {
+                                                              "embeddinggemma-2-Q8_0.gguf":  {
+                                                                                                 "destino":  "modelos\\embeddings\\embeddinggemma-2\\embeddinggemma-2-Q8_0.gguf",
+                                                                                                 "tamanho":  309855456,
+                                                                                                 "sha256":  "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135",
+                                                                                                 "baixado_em":  "2026-12-23T01:27:43"
+                                                                                             },
+                                                              "mmproj-embeddinggemma-2-Q8_0.gguf":  {
+                                                                                                        "destino":  "modelos\\embeddings\\embeddinggemma-2\\mmproj-embeddinggemma-2-Q8_0.gguf",
+                                                                                                        "tamanho":  554821056,
+                                                                                                        "sha256":  "0531309472a6bc6f4b146c3736eee7795ec9db1903c25490d3c937490cef6dd8",
+                                                                                                        "baixado_em":  "2026-12-23T01:36:06"
+                                                                                                    }
+                                                          },
+                                             "local":  "nucleo",
+                                             "repo_sha":  "6ea3e3a309d12a4779cfda98b8c19800d2d5da71",
+                                             "repo_modificado":  "2026-11-01T03:50:22.000Z"
+                                         },
+                    "gemma-4-e2b":  {
+                                        "completo":  true,
+                                        "repo":  "google/gemma-4-E2B-it-qat-q4_0-gguf",
+                                        "arquivos":  {
+                                                         "gemma-4-E2B_q4_0-it.gguf":  {
+                                                                                          "destino":  "modelos\\leve\\gemma-4-e2b\\gemma-4-E2B_q4_0-it.gguf",
+                                                                                          "tamanho":  3349516256,
+                                                                                          "sha256":  "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634",
+                                                                                          "baixado_em":  "2026-12-23T01:28:47"
+                                                                                      },
+                                                         "gemma-4-E2B-it-mmproj.gguf":  {
+                                                                                            "destino":  "modelos\\leve\\gemma-4-e2b\\mmproj-gemma-4-E2B-it.gguf",
+                                                                                            "tamanho":  986833664,
+                                                                                            "sha256":  "021059cce659fe7f9170d5599761d7bbaf644b798dab9503aca30dc43e6beb14",
+                                                                                            "baixado_em":  "2026-12-23T01:29:13"
+                                                                                        }
+                                                     },
+                                        "local":  "nucleo",
+                                        "repo_sha":  "675cff42a74c774d6cb76f76d8eacb49b48c9b93",
+                                        "repo_modificado":  "2026-07-17T21:23:24.000Z"
+                                    },
+                    "nanbeige-4.3-3b":  {
+                                            "completo":  true,
+                                            "repo":  "Nanbeige/Nanbeige4.3-3B-GGUF",
+                                            "arquivos":  {
+                                                             "Nanbeige4.3-3B-Q4_K_M.gguf":  {
+                                                                                                "destino":  "modelos\\leve\\nanbeige-4.3-3b\\Nanbeige4.3-3B-Q4_K_M.gguf",
+                                                                                                "tamanho":  2793675360,
+                                                                                                "sha256":  "13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8",
+                                                                                                "baixado_em":  "2026-12-23T01:30:05"
+                                                                                            }
+                                                         },
+                                            "local":  "nucleo",
+                                            "repo_sha":  "fe50591c889c2beeb957f0bc39a9bec23783846f",
+                                            "repo_modificado":  "2026-12-09T08:27:21.000Z"
                                         }
                 },
     "motores":  {
@@ -609,43 +687,57 @@
                                }
                 },
     "observados":  {
-                       "mimo-v2.6-pro":  "2026-10-09T06:30:24.000Z",
+                       "mimo-v2.6-pro":  "2026-11-27T12:01:42.000Z",
                        "deepseek-v4.1-flash":  "2026-10-17T05:46:55.000Z",
                        "glm-5.3":  "2026-10-14T12:22:48.000Z",
-                       "kimi-k3":  "2026-09-02T02:22:41.000Z",
+                       "kimi-k3":  "2026-12-01T13:24:46.000Z",
                        "glm-5.3-flash":  "2026-10-15T06:32:52.000Z",
-                       "minimax-m3.1-flash":  "2026-10-26T07:08:15.000Z",
-                       "qwen3.8-flash-next":  "2026-08-27T05:03:36.000Z",
-                       "flux-3-image-klein":  "2026-10-16T04:58:03.000Z",
-                       "qwen-image-2.1-turbo":  "2026-10-12T09:45:49.000Z"
+                       "minimax-m3.1-flash":  "2026-11-05T00:55:30.000Z",
+                       "qwen3.8-flash-next":  "2026-11-07T04:42:40.000Z",
+                       "flux-3-image-klein":  "2026-11-19T14:15:56.000Z",
+                       "qwen-image-2.1-turbo":  "2026-10-12T09:45:49.000Z",
+                       "qwen3-coder-next":  "2026-03-06T14:38:33.000Z",
+                       "embeddinggemma-2":  "2026-11-01T03:50:22.000Z",
+                       "qwen3.5-2b":  "2026-03-02T14:07:35.000Z",
+                       "lfm2.5-1.2b":  "2026-09-22T20:41:54.000Z",
+                       "kokoro-82m":  "2025-04-10T18:12:48.000Z",
+                       "qwen3-vl-8b":  "2025-11-01T03:21:00.000Z",
+                       "qwen3.6-35b-a3b":  "2026-04-20T12:42:25.000Z",
+                       "devstral-small-2":  "2025-12-15T10:16:01.000Z",
+                       "mimo-v2.6-distill-9b":  "2026-09-21T22:44:19.000Z",
+                       "ornith-1.5-9b":  "2026-08-23T06:24:01.000Z",
+                       "harrier-oss-v1-0.6b":  "2026-03-30T08:00:59.000Z",
+                       "granite-speech-5.0-2b":  "2026-11-25T18:46:39.000Z",
+                       "voxcpm2":  "2026-11-09T08:14:29.000Z",
+                       "ltx-2.5":  "2026-11-26T10:57:37.000Z"
                    },
     "orgs_visto":  {
-                       "Qwen":  "2026-10-09T04:50:01.000Z",
-                       "google":  "2026-09-14T14:53:42.000Z",
-                       "deepseek-ai":  "2026-10-17T02:40:38.000Z",
-                       "mistralai":  "2026-10-14T17:51:04.000Z",
+                       "Qwen":  "2026-12-03T02:46:44.000Z",
+                       "google":  "2026-12-16T11:04:45.000Z",
+                       "deepseek-ai":  "2026-12-12T15:40:56.000Z",
+                       "mistralai":  "2026-12-16T13:29:19.000Z",
                        "openai":  "2026-04-17T21:38:35.000Z",
                        "zai-org":  "2026-08-25T06:45:05.000Z",
-                       "moonshotai":  "2026-06-13T06:42:57.000Z",
+                       "moonshotai":  "2026-11-02T04:13:51.000Z",
                        "XiaomiMiMo":  "2026-09-27T04:01:00.000Z",
-                       "microsoft":  "2026-10-25T14:35:41.000Z",
+                       "microsoft":  "2026-12-11T03:57:35.000Z",
                        "meta-llama":  "2025-04-28T07:16:35.000Z",
-                       "nvidia":  "2026-10-23T18:49:27.000Z",
-                       "ibm-granite":  "2026-10-22T22:00:51.000Z",
-                       "black-forest-labs":  "2026-10-14T20:40:29.000Z",
+                       "nvidia":  "2026-12-18T05:31:50.000Z",
+                       "ibm-granite":  "2026-12-14T17:45:28.000Z",
+                       "black-forest-labs":  "2026-12-04T09:17:50.000Z",
                        "Tongyi-MAI":  "2026-10-16T02:58:23.000Z",
-                       "tencent":  "2026-10-24T05:45:20.000Z",
-                       "MiniMaxAI":  "2026-10-17T06:37:50.000Z",
+                       "tencent":  "2026-12-17T11:44:28.000Z",
+                       "MiniMaxAI":  "2026-11-08T15:35:23.000Z",
                        "stepfun-ai":  "2026-10-14T02:59:00.000Z",
-                       "inclusionAI":  "2026-10-26T05:36:52.000Z",
-                       "unsloth":  "2026-10-23T09:47:55.000Z",
-                       "ggml-org":  "2026-10-23T15:35:59.000Z",
-                       "LiquidAI":  "2026-10-20T21:58:26.000Z",
-                       "Lightricks":  "2026-09-28T20:01:47.000Z",
+                       "inclusionAI":  "2026-12-22T03:05:57.000Z",
+                       "unsloth":  "2026-12-21T11:14:59.000Z",
+                       "ggml-org":  "2026-12-19T14:59:07.000Z",
+                       "LiquidAI":  "2026-12-17T21:38:20.000Z",
+                       "Lightricks":  "2026-10-28T09:26:19.000Z",
                        "Wan-AI":  "2026-08-06T06:12:58.000Z",
                        "ACE-Step":  "2026-06-01T18:45:54.000Z"
                    },
-    "ultima_verificacao":  "2026-10-26T14:55:58",
+    "ultima_verificacao":  "2026-12-22T11:00:05",
     "conhecimento":  {
                          "wikivoyage-pt":  {
                                                "arquivo":  "wikivoyage_pt_all_maxi_2026-09.zim",

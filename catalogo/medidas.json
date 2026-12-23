@@ -53,6 +53,30 @@
      "modo": "processador",
      "dispositivo": null,
      "quando": "2026-12-23"
+    },
+    "vulkan-b11901": {
+     "carga_s": 1.5,
+     "dimensao": 1024,
+     "trechos_s": 33,
+     "tokens_do_lote": 3648,
+     "vram_mb": 1545,
+     "segundos": 0.96,
+     "watts": 125,
+     "wh_do_lote": 0.0334,
+     "provas": {
+      "acertos": 10,
+      "total": 12,
+      "mrr": 0.903,
+      "dimensao": 1024
+     },
+     "ram_pico_mb": 1632,
+     "mtp": false,
+     "placa_antes_mb": 1063,
+     "modo": "placa",
+     "dispositivo": "Vulkan0",
+     "quando": "2026-12-23",
+     "trechos_s_frio": 168,
+     "trechos_s_morno": 195
     }
    },
    "proprio": {
@@ -67,7 +91,9 @@
      "wh_do_lote": 0.0057,
      "ram_pico_mb": 1060,
      "mtp": false,
-     "quando": "2026-12-23"
+     "quando": "2026-12-23",
+     "trechos_s_frio": 183,
+     "trechos_s_morno": 250
     }
    }
   },
@@ -211,7 +237,10 @@
      "mtp": true,
      "modo": "placa",
      "dispositivo": "Vulkan0",
-     "quando": "2026-12-23"
+     "quando": "2026-12-23",
+     "leitura_fria_tok_s": 1009.0,
+     "leitura_morna_tok_s": 1680.6,
+     "geracao_morna_tok_s": 116.0
     }
    },
    "proprio": {
@@ -228,7 +257,10 @@
      "wh_por_pergunta": 0.0739,
      "ram_pico_mb": 8756,
      "mtp": true,
-     "quando": "2026-12-23"
+     "quando": "2026-12-23",
+     "leitura_fria_tok_s": 2058.2,
+     "leitura_morna_tok_s": 2348.6,
+     "geracao_morna_tok_s": 133.5
     },
     "sem-mtp": {
      "carga_s": 3.7,
@@ -346,6 +378,52 @@
      "modo": "processador",
      "dispositivo": null,
      "quando": "2026-12-23"
+    },
+    "vulkan-b11901": {
+     "carga_s": 13.0,
+     "lidos": 608,
+     "leitura_tok_s": 365.7,
+     "gerados": 128,
+     "geracao_tok_s": 113.8,
+     "vram_mb": 4393,
+     "contexto": 32768,
+     "segundos": 2.78,
+     "watts": 139,
+     "wh_por_pergunta": 0.1075,
+     "provas": {
+      "instrucao": {
+       "acertos": 4,
+       "total": 5
+      },
+      "nao_inventar": {
+       "acertos": 5,
+       "total": 5
+      },
+      "ferramentas": {
+       "acertos": 5,
+       "total": 5,
+       "paralelo": true
+      },
+      "acertos": 14,
+      "total": 15,
+      "falhas": [
+       "instrucao:numero"
+      ]
+     },
+     "imagem": {
+      "acertos": 3,
+      "total": 3,
+      "falhas": []
+     },
+     "ram_pico_mb": 3655,
+     "mtp": false,
+     "placa_antes_mb": 1063,
+     "modo": "placa",
+     "dispositivo": "Vulkan0",
+     "quando": "2026-12-23",
+     "leitura_fria_tok_s": 1951.5,
+     "leitura_morna_tok_s": 4079.9,
+     "geracao_morna_tok_s": 113.5
     }
    },
    "proprio": {
@@ -362,7 +440,10 @@
      "wh_por_pergunta": 0.0878,
      "ram_pico_mb": 3710,
      "mtp": false,
-     "quando": "2026-12-23"
+     "quando": "2026-12-23",
+     "leitura_fria_tok_s": 2451.4,
+     "leitura_morna_tok_s": 4933.0,
+     "geracao_morna_tok_s": 111.4
     }
    },
    "visao": {
@@ -510,7 +591,9 @@
      "wh_do_lote": 0.007,
      "ram_pico_mb": 1045,
      "mtp": false,
-     "quando": "2026-12-23"
+     "quando": "2026-12-23",
+     "trechos_s_frio": 122,
+     "trechos_s_morno": 421
     }
    },
    "busca": {
@@ -537,6 +620,53 @@
     "wh_do_lote": 0.1054,
     "ram_pico_mb": 524,
     "quando": "2026-12-23"
+   },
+   "motores": {
+    "vulkan-b11901": {
+     "carga_s": 5.9,
+     "dimensao": 768,
+     "trechos_s": 3,
+     "tokens_do_lote": 3264,
+     "vram_mb": 1018,
+     "segundos": 10.38,
+     "watts": 101,
+     "wh_do_lote": 0.2913,
+     "provas": {
+      "acertos": 10,
+      "total": 12,
+      "mrr": 0.896,
+      "dimensao": 768
+     },
+     "imagem": {
+      "acertos": 8,
+      "total": 8,
+      "mrr": 1.0
+     },
+     "ram_pico_mb": 754,
+     "mtp": false,
+     "placa_antes_mb": 1063,
+     "modo": "placa",
+     "dispositivo": "Vulkan0",
+     "quando": "2026-12-23",
+     "trechos_s_frio": 242,
+     "trechos_s_morno": 327
+    },
+    "vulkan-b11901-integrada": {
+     "carga_s": 2.5,
+     "dimensao": 768,
+     "trechos_s": 6,
+     "tokens_do_lote": 3264,
+     "vram_mb": 6,
+     "segundos": 5.47,
+     "watts": 105,
+     "wh_do_lote": 0.1596,
+     "ram_pico_mb": 1185,
+     "mtp": false,
+     "placa_antes_mb": 1063,
+     "modo": "placa",
+     "dispositivo": "Vulkan1",
+     "quando": "2026-12-23"
+    }
    }
   },
   "gemma-4-e2b": {
@@ -554,7 +684,10 @@
      "wh_por_pergunta": 0.0439,
      "ram_pico_mb": 2255,
      "mtp": false,
-     "quando": "2026-12-23"
+     "quando": "2026-12-23",
+     "leitura_fria_tok_s": 4391.4,
+     "leitura_morna_tok_s": 7823.6,
+     "geracao_morna_tok_s": 191.2
     }
    },
    "qualidade": {
@@ -611,6 +744,70 @@
      "ram_pico_mb": 2689,
      "modo": "processador",
      "dispositivo": null,
+     "quando": "2026-12-23"
+    },
+    "vulkan-b11901": {
+     "carga_s": 5.0,
+     "lidos": 608,
+     "leitura_tok_s": 4521.5,
+     "gerados": 128,
+     "geracao_tok_s": 193.5,
+     "vram_mb": 2831,
+     "contexto": 32768,
+     "segundos": 0.8,
+     "watts": 140,
+     "wh_por_pergunta": 0.031,
+     "provas": {
+      "instrucao": {
+       "acertos": 4,
+       "total": 5
+      },
+      "nao_inventar": {
+       "acertos": 5,
+       "total": 5
+      },
+      "ferramentas": {
+       "acertos": 5,
+       "total": 5,
+       "paralelo": true
+      },
+      "acertos": 14,
+      "total": 15,
+      "falhas": [
+       "instrucao:frase-curta"
+      ]
+     },
+     "imagem": {
+      "acertos": 3,
+      "total": 3,
+      "falhas": []
+     },
+     "ram_pico_mb": 2221,
+     "mtp": false,
+     "placa_antes_mb": 1063,
+     "modo": "placa",
+     "dispositivo": "Vulkan0",
+     "quando": "2026-12-23",
+     "leitura_fria_tok_s": 4333.8,
+     "leitura_morna_tok_s": 6361.7,
+     "geracao_morna_tok_s": 193.3
+    },
+    "vulkan-b11901-integrada": {
+     "carga_s": 8.6,
+     "lidos": 608,
+     "leitura_tok_s": 68.9,
+     "gerados": 128,
+     "geracao_tok_s": 7.4,
+     "vram_mb": 6,
+     "contexto": 32768,
+     "segundos": 25.95,
+     "watts": 97,
+     "wh_por_pergunta": 0.6992,
+     "ram_pico_mb": 5137,
+     "mtp": false,
+     "placa_antes_mb": 1063,
+     "modo": "placa",
+     "dispositivo": "Vulkan1",
      "quando": "2026-12-23"
     }
    },
@@ -781,31 +978,33 @@
    },
    "limite_vram": {
     "6144": {
-     "carga_s": 5.2,
+     "carga_s": 4.9,
      "lidos": 608,
-     "leitura_tok_s": 794.1,
+     "leitura_tok_s": 731.7,
      "gerados": 128,
-     "geracao_tok_s": 14.1,
-     "vram_mb": 5220,
+     "geracao_tok_s": 13.2,
+     "vram_mb": 4806,
      "contexto": 8192,
-     "segundos": 9.79,
-     "watts": 228,
-     "wh_por_pergunta": 0.6199,
-     "ram_pico_mb": 8136,
+     "segundos": 10.47,
+     "watts": 218,
+     "wh_por_pergunta": 0.6342,
+     "ram_pico_mb": 8223,
+     "placa_antes_mb": 1063,
      "quando": "2026-12-23"
     },
     "8192": {
      "carga_s": 4.8,
      "lidos": 608,
-     "leitura_tok_s": 1314.8,
+     "leitura_tok_s": 1130.9,
      "gerados": 128,
-     "geracao_tok_s": 28.5,
-     "vram_mb": 7471,
+     "geracao_tok_s": 24.6,
+     "vram_mb": 6810,
      "contexto": 8192,
-     "segundos": 4.95,
-     "watts": 293,
-     "wh_por_pergunta": 0.4029,
-     "ram_pico_mb": 7675,
+     "segundos": 5.71,
+     "watts": 253,
+     "wh_por_pergunta": 0.4015,
+     "ram_pico_mb": 7818,
+     "placa_antes_mb": 1063,
      "quando": "2026-12-23"
     }
    },
