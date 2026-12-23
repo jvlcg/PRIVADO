@@ -63,6 +63,16 @@
       "trocar-modelo": { "wh": 3.5, "watts": 170, "unidade": "por troca com teste (baixar soma ~25 Wh a cada 10 GB)", "origem": "estimado: ~75 s de teste na placa" }
     }
   },
+  "regras": {
+    "nota": "Cortes da regra de recomendação, lidos por dev\\ferramentas\\lista.py e servidos em GET /api/lista. Moram aqui, não no código. Por papel, o mínimo para um modelo ser indicado: acertos são fração de 0 a 1. Os dois primeiros números (60% em ferramentas e 10 tokens por segundo) vieram do Estúdio; os outros são proposta do Cofre, a combinar com ele.",
+    "cortes": {
+      "agente": { "ferramentas_min": 0.6, "instrucao_min": 0.6, "geracao_min_tok_s": 10 },
+      "conversa": { "instrucao_min": 0.6, "geracao_min_tok_s": 10 },
+      "busca": { "acerto_min": 0.6, "trechos_min_por_s": 5 },
+      "transcricao": { "vezes_o_tempo_real_min": 1 }
+    },
+    "empate": { "margem_de_acertos": 1, "desempate": ["memoria", "velocidade"] }
+  },
   "observar_orgs": [
     "Qwen", "google", "deepseek-ai", "mistralai", "openai", "zai-org", "moonshotai", "XiaomiMiMo",
     "microsoft", "meta-llama", "nvidia", "ibm-granite", "black-forest-labs", "Tongyi-MAI", "tencent",

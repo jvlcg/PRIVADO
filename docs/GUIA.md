@@ -468,7 +468,13 @@ A troca é segura em quatro passos:
 
 ### Integração com outros programas (o editor Studio)
 
-O que outro programa pode esperar do cofre está num contrato com número de versão: `docs\CONTRATO.md` (rotas, campos, erros, papéis e prioridades, sem nada pessoal). A Central serve o mesmo conteúdo em `GET /api/contrato` e mostra o número em `GET /api/estado` e `GET /health`. A fonte é `dev\ferramentas\contrato.py`: ao mudar algo para quem usa, suba a `VERSAO`, ponha uma linha em `MUDANCAS` e gere o documento de novo (`contrato.py --md`).
+O que outro programa pode esperar do cofre está num contrato com número de versão: `docs\CONTRATO.md` (rotas, campos, erros, papéis e prioridades, sem nada pessoal). A Central serve o mesmo conteúdo em `GET /api/contrato` e mostra o número em `GET /api/estado` e `GET /health`. A fonte é `dev\ferramentas\contrato.py`: ao mudar algo para quem usa, suba a `VERSAO`, ponha uma linha em `MUDANCAS` e gere os documentos de novo (`contrato.py --gravar`).
+
+**Contrato de bolso:** `docs\CONTRATO-DE-BOLSO.md` é o mesmo contrato reduzido ao que um aplicativo levaria: sem modo jogo, sem os serviços e as portas que só existem neste PC. A Central o serve em `GET /api/contrato?perfil=bolso`.
+
+**Suíte de conformidade** (`dev\conformidade\conformidade.py`): as provas que qualquer programa que siga o contrato de bolso tem de passar. Sem opção nenhuma ela confere a Central deste PC em segundos, sem usar a placa (rotas, campos, erros, pedido de outro site, chave e reserva). Com `--nivel b --chave-arquivo A:\catalogo\chave-api.txt` ela também carrega os modelos dos papéis e confere vetores, conversa, raciocínio com limite, ferramenta, imagem e medida: cerca de um minuto de placa. Ela pede a placa pela reserva, tira da memória só o que carregou e libera no fim. Ctrl+C para no meio e mostra o que já foi conferido. `--provas` lista as provas.
+
+**Lista única de modelos:** `GET /api/lista` entrega os modelos baixados num formato só para o Cofre e o Estúdio, explicado em `docs\LISTA-UNICA.md`: licença, arquivos com a fonte e o SHA-256, o que foi medido em cada jeito de rodar (CUDA, Vulkan, só processador) e os cortes da regra de recomendação. Os cortes moram em `catalogo\modelos.json`, seção `regras`. `lista.py --cortes` mostra quem passa em cada papel, e `lista.py --salvar arquivo.json` grava um retrato.
 
 **Papéis do Studio** (grupo Studio, em `papeis.json` e na seção Modelos): `studio-agente` (gemma-4-12b-qat), `studio-visao` (gemma-4-12b-qat) e `studio-embeddings` (qwen3-embedding-0.6b). O nome do papel vale como `model` na porta 8080, e o mesmo vale para os outros papéis (`rapida`, `principal`, `busca`). Depois de trocar o modelo de um papel, feche e ligue o chat: até lá, `GET /api/modelos` mostra `apelido_em_dia: false`.
 
@@ -476,7 +482,9 @@ O que outro programa pode esperar do cofre está num contrato com número de ver
 
 **Ligar o cofre de fora:** `agendar-cofre.ps1` cria a tarefa do Windows "Cofre", sem horário, que abre a Central sem janela (`schtasks /run /tn Cofre`). Com a Central no ar, `POST /api/ligar` e `POST /api/desligar` cuidam de cada serviço; só quem ligou desliga.
 
-**Para a recomendação de modelos:** `GET /api/modelos` (o modelo de cada papel, com contexto, ferramentas, imagem e memória de vídeo), `GET /api/fichas` (licença, origem, SHA-256, tamanho e medidas de cada modelo baixado) e `POST /api/medir {"papel"}` (medida de segundos: carga, tokens por segundo, memória e Wh).
+**Para a recomendação de modelos:** `GET /api/modelos` (o modelo de cada papel, com contexto, ferramentas, imagem e memória de vídeo), `GET /api/lista` (a lista única; `GET /api/fichas` é o formato antigo, que fica até o Estúdio trocar) e `POST /api/medir {"papel"}` (medida de segundos: carga, tokens por segundo, memória e Wh).
+
+**Chave na Central:** a Central não pede chave, mas confere a que vier no cabeçalho `Authorization`. Sem o cabeçalho o pedido passa; com uma chave errada recebe 401. Valem a chave principal e a do Estúdio.
 
 **Medir um modelo** (`dev\ferramentas\medir.py`, resultado em `catalogo\medidas.json`): `medir.py <modelo> --qualidade` mede na placa e roda três provas em português conferidas por código (seguir instrução, chamar ferramenta, não inventar; 15 itens). Modelo com a parte de imagem ganha mais três perguntas sobre figuras feitas por código; modelo de busca roda um conjunto-ouro de 12 perguntas e, se aceitar imagem, uma busca de imagem por texto com oito figuras. `--processador` mede sem a placa e `--limite 4096,6144` mede como numa placa menor. É uma rodada por modelo: serve para comparar um com outro, não como garantia.
 

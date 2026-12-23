@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import hmac
 import json
 import math
 import os
@@ -39,12 +40,14 @@ import tarefas  # noqa: E402  (que ferramenta usar e o historico de respostas)
 import papeis  # noqa: E402  (quem faz o que: o modelo de cada papel)
 import contrato  # noqa: E402  (o que os outros programas podem esperar da Central: rotas, erros e versao)
 import medir  # noqa: E402  (medida rapida de um modelo e as medidas guardadas)
+import lista as lista_unica  # noqa: E402  (a lista unica de modelos, no formato que o Cofre e o Estudio leem)
 
 RAIZ = Path(__file__).resolve().parents[2]
 SCRIPTS = RAIZ / "scripts"
 PAINEL = RAIZ / "docs" / "painel.html"
 CATALOGO = RAIZ / "catalogo" / "modelos.json"
 MODO_JOGO = RAIZ / "catalogo" / "modo-jogo.txt"  # existe = modo jogo ligado (scripts\modo-jogo.ps1)
+CHAVE_ESTUDIO = RAIZ / "catalogo" / "chave-estudio.txt"  # a chave so do Estudio (scripts\chave-estudio.ps1)
 
 # Cada servico: endereco que responde quando esta ligado e o script que o liga (sem abrir o navegador).
 SERVICOS = {
@@ -649,9 +652,17 @@ def apelidos() -> dict[str, str] | None:
     return None if s is None else s[0]
 
 
-def _quantizacao(arquivo: str) -> str | None:
-    achado = re.search(r"(?:^|[-_.])((?:UD-)?(?:I?Q\d+(?:_[A-Z0-9]+)*|MXFP4|B?F16))(?=[-_.]|$)", arquivo, re.I)
-    return achado.group(1).upper() if achado else None
+_quantizacao = lista_unica.quantizacao
+
+
+def chaves_validas() -> set[str]:
+    """As chaves que o servidor de modelos aceita: a principal e a do Estudio."""
+    chaves = {sabio.chave_api()}
+    try:
+        chaves.add(CHAVE_ESTUDIO.read_text(encoding="utf-8-sig").splitlines()[0].strip())
+    except (OSError, IndexError):
+        pass
+    return {c for c in chaves if c and not c.startswith("#")}
 
 
 def _arquivos(ident: str, estado_modelos: dict) -> dict:
@@ -1065,6 +1076,8 @@ def _um_de(corpo: dict, campo: str, opcoes) -> str:
     return v
 
 
+LIMITE_DO_CORPO = 1_000_000  # bytes; o maior pedido de verdade tem poucos KB
+
 # Rotas POST que existem: pedido com campo errado numa delas e 400; rota fora da lista e 404.
 ROTAS_POST = {"/api/ligar", "/api/desligar", "/api/parar-tudo", "/api/descarregar", "/api/medir", "/api/perguntar", "/api/vigia",
               "/api/esquecer", "/api/ficha", "/api/simulado", "/api/papeis/trocar", "/api/papeis/voltar", "/api/papeis/manter",
@@ -1098,6 +1111,18 @@ class Central(BaseHTTPRequestHandler):
 
     def _local_ok(self) -> bool:
         return sabio.pedido_local_ok(self.headers.get("Host"), self.headers.get("Origin"))
+
+    def _chave_ok(self) -> bool:
+        """A Central do laboratorio nao pede chave, mas confere a que vier: quem manda uma chave errada descobre
+        aqui, e nao no dia em que trocar para o produto, que pede em toda rota."""
+        cabecalho = self.headers.get("Authorization")
+        if cabecalho is None:
+            return True
+        tipo, _, valor = cabecalho.partition(" ")
+        if tipo.lower() != "bearer":
+            return False
+        valor = valor.strip().encode("utf-8")
+        return any(hmac.compare_digest(valor, c.encode("utf-8")) for c in chaves_validas())
 
     def _do_contrato(self, corpo: dict) -> bool:
         """As rotas POST que outros programas usam, com cada campo conferido. Devolve False se a rota nao e daqui."""
@@ -1140,14 +1165,21 @@ class Central(BaseHTTPRequestHandler):
             return self._erro(403, "ORIGEM", "pedido de outro site bloqueado")
         rota, _, consulta = self.path.partition("?")
         params = {k: v[-1] for k, v in urllib.parse.parse_qs(consulta).items()}
+        if rota != "/health" and not self._chave_ok():
+            return self._erro(401, "SEM_CHAVE", "a chave não vale")
         if rota in ("/", "/index.html"):
             self._enviar(200, "text/html; charset=utf-8", PAINEL.read_bytes())
         elif rota == "/api/estado":
             self._json(200, estado())
         elif rota == "/api/contrato":
-            self._json(200, contrato.documento())
+            perfil = params.get("perfil", "laboratorio")
+            if perfil not in ("laboratorio", "bolso"):
+                return self._erro(400, "CAMPO_INVALIDO", "perfil deve ser laboratorio ou bolso")
+            self._json(200, contrato.documento(perfil))
         elif rota == "/api/modelos":
             self._json(200, modelos_do_contrato(params.get("todos") == "1"))
+        elif rota == "/api/lista":
+            self._json(200, lista_unica.montar())
         elif rota == "/api/fichas":
             self._json(200, fichas())
         elif rota == "/api/sugerir":
@@ -1186,13 +1218,35 @@ class Central(BaseHTTPRequestHandler):
         else:
             self._erro(404, "ROTA", "rota nao encontrada")
 
+    def _ler_corpo(self) -> bytes | None:
+        """O corpo do pedido, lido antes de qualquer resposta: recusar sem ler fecha a conexao com dados por ler, e no
+        Windows a resposta se perde no caminho (quem pediu ve a conexao cortada em vez do erro). None = passou do
+        limite; o resto e lido e jogado fora, ate 8 vezes o limite."""
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = 0
+        if n <= LIMITE_DO_CORPO:
+            return self.rfile.read(n) if n > 0 else b""
+        resto = min(n, 8 * LIMITE_DO_CORPO)
+        while resto > 0:
+            pedaco = self.rfile.read(min(65536, resto))
+            if not pedaco:
+                break
+            resto -= len(pedaco)
+        return None
+
     def do_POST(self):
+        bruto = self._ler_corpo()
         # Acoes so com JSON: um formulario de outro site nao consegue mandar isso sem o navegador perguntar antes.
         if not self._local_ok() or not (self.headers.get("Content-Type") or "").startswith("application/json"):
             return self._erro(403, "ORIGEM", "pedido de outro site bloqueado (POST só com Content-Type: application/json)")
+        if not self._chave_ok():
+            return self._erro(401, "SEM_CHAVE", "a chave não vale")
+        if bruto is None:
+            return self._erro(400, "CAMPO_INVALIDO", "o corpo do pedido passou de 1 MB")
         try:
-            n = int(self.headers.get("Content-Length") or 0)
-            corpo = json.loads(self.rfile.read(n) or b"{}")
+            corpo = json.loads(bruto or b"{}")
         except Exception:
             return self._erro(400, "JSON_INVALIDO", "JSON invalido")
         if not isinstance(corpo, dict):

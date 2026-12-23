@@ -1176,8 +1176,8 @@ class PapeisDoCofre(unittest.TestCase):
         self.assertIn("anterior", r["texto"])
 
 
-class ContratoComOutrosProgramas(unittest.TestCase):
-    """O que o editor Estudio espera da Central: versao, erro com frase e codigo, papeis estaveis."""
+class _CentralDeTeste:
+    """Uma Central de verdade numa porta livre, com a placa, o modo jogo e o servidor de modelos de mentira."""
 
     def setUp(self):
         central.RESERVAS.clear()
@@ -1201,16 +1201,20 @@ class ContratoComOutrosProgramas(unittest.TestCase):
             t.stop()
         central.RESERVAS.clear()
 
-    def pedir(self, rota, corpo=None, bruto=None):
+    def pedir(self, rota, corpo=None, bruto=None, cabecalhos=None):
         import urllib.error
         import urllib.request
         dados = bruto if bruto is not None else (None if corpo is None else json.dumps(corpo).encode())
-        req = urllib.request.Request(self.base + rota, dados, {"Content-Type": "application/json"})
+        req = urllib.request.Request(self.base + rota, dados, {"Content-Type": "application/json"} | (cabecalhos or {}))
         try:
             with urllib.request.urlopen(req, timeout=10) as r:
                 return r.status, json.loads(r.read())
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read())
+
+
+class ContratoComOutrosProgramas(_CentralDeTeste, unittest.TestCase):
+    """O que o editor Estudio espera da Central: versao, erro com frase e codigo, papeis estaveis."""
 
     def test_versao_do_contrato_e_documento(self):
         import contrato
@@ -1313,6 +1317,205 @@ class ContratoComOutrosProgramas(unittest.TestCase):
         self.assertIn("studio-agente", m[0]["texto"])                              # a mais nova primeiro
         self.assertFalse(any("rapida" in x["texto"] for x in m))                    # papel fora do contrato nao entra
         self.assertEqual(len(contrato.papeis_rev()), 8)
+
+
+class ContratoDeBolso(_CentralDeTeste, unittest.TestCase):
+    """O contrato reduzido ao que o produto leva, a lista unica pela rota e a chave conferida quando vem."""
+
+    def test_lista_unica_pela_rota(self):
+        import lista
+        status, d = self.pedir("/api/lista")
+        self.assertEqual((status, d["formato"]), (200, 1))
+        self.assertEqual(lista.validar(d), [])
+        self.assertIn("agente", d["regras"]["cortes"])
+
+    def test_perfil_de_bolso_nao_leva_o_que_e_so_do_laboratorio(self):
+        import contrato
+        status, d = self.pedir("/api/contrato?perfil=bolso")
+        self.assertEqual((status, d["perfil"], d["contrato"]), (200, "bolso", contrato.VERSAO))
+        self.assertEqual(set(d["enderecos"]), {"central", "modelos"})
+        texto = json.dumps({k: v for k, v in d.items() if k not in ("enderecos", "mudancas")}, ensure_ascii=False)
+        for so_do_laboratorio in ("modo_jogo", "MODO_JOGO", "omfy", "biblioteca", "conselho", "pc_w", "8070", "8080", "/api/fichas"):
+            self.assertNotIn(so_do_laboratorio, texto)
+        rotas = {(r["metodo"], r["rota"]) for r in d["rotas"]}
+        self.assertTrue({("GET", "/health"), ("GET", "/api/contrato"), ("GET", "/api/estado"), ("GET", "/api/modelos"), ("GET", "/api/lista"),
+                         ("POST", "/api/ligar"), ("POST", "/api/desligar"), ("POST", "/api/descarregar"), ("POST", "/api/medir"),
+                         ("GET", "/api/gpu"), ("POST", "/api/gpu/reservar"), ("POST", "/api/gpu/renovar"), ("POST", "/api/gpu/liberar")} == rotas)
+        codigos = {e["codigo"] for e in d["erros"]}
+        self.assertIn("SEM_CHAVE", codigos)
+        self.assertTrue({"JSON_INVALIDO", "CAMPO_INVALIDO", "ORIGEM", "ROTA", "NAO_ENCONTRADO", "SEM_VRAM", "OCUPADO"} <= codigos)
+        self.assertEqual(self.pedir("/api/contrato?perfil=outro")[1]["codigo"], "CAMPO_INVALIDO")
+
+    def test_documento_do_laboratorio_diz_o_que_fica_de_fora_e_quem_pede_chave(self):
+        d = self.pedir("/api/contrato")[1]
+        self.assertEqual((d["perfil"], d["autenticacao"]), ("laboratorio", {"central": "opcional", "modelos": "chave"}))
+        rotas = {r["rota"] for r in d["rotas"]}
+        self.assertTrue({"/api/lista", "/api/fichas"} <= rotas)                    # a rota antiga continua ate o Estudio trocar
+        self.assertTrue(any("modo jogo" in x.lower() for x in d["so_no_laboratorio"]))
+        self.assertIn("MODO_JOGO", {e["codigo"] for e in d["erros"]})
+
+    def test_chave_e_conferida_quando_vem(self):
+        chaves = mock.patch.object(central, "chaves_validas", return_value={"chave-de-prova-0123456789"})
+        with chaves:
+            self.assertEqual(self.pedir("/api/gpu")[0], 200)                       # sem chave: a central do laboratorio deixa passar
+            self.assertEqual(self.pedir("/api/gpu", cabecalhos={"Authorization": "Bearer chave-de-prova-0123456789"})[0], 200)
+            status, r = self.pedir("/api/gpu", cabecalhos={"Authorization": "Bearer chave-errada"})
+            self.assertEqual((status, r["codigo"]), (401, "SEM_CHAVE"))
+            status, r = self.pedir("/api/gpu/liberar", {"token": "x"}, cabecalhos={"Authorization": "Basic abc"})
+            self.assertEqual((status, r["codigo"]), (401, "SEM_CHAVE"))
+            self.assertEqual(self.pedir("/health", cabecalhos={"Authorization": "Bearer chave-errada"})[0], 200)   # saude nunca pede chave
+        with mock.patch.object(central, "chaves_validas", return_value=set()):
+            self.assertEqual(self.pedir("/api/gpu", cabecalhos={"Authorization": "Bearer qualquer"})[0], 401)      # sem chave no cofre, nenhuma vale
+
+    def test_recusa_chega_inteira_porque_o_corpo_e_lido_antes(self):
+        # Recusar sem ler o corpo fecha a conexao com dados por ler: no Windows a resposta se perde no caminho e quem
+        # pediu ve uma conexao cortada em vez do 403.
+        grande = b'{"token": "' + b"x" * 300_000 + b'"}'
+        for _ in range(5):
+            status, r = self.pedir("/api/gpu/liberar", bruto=grande, cabecalhos={"Content-Type": "text/plain"})
+            self.assertEqual((status, r["codigo"]), (403, "ORIGEM"))
+            status, r = self.pedir("/api/gpu/liberar", bruto=grande, cabecalhos={"Authorization": "Bearer chave-errada"})
+            self.assertEqual((status, r["codigo"]), (401, "SEM_CHAVE"))
+
+    def test_corpo_grande_demais_e_recusado_com_frase(self):
+        enorme = b'{"token": "' + b"x" * 1_200_000 + b'"}'
+        status, r = self.pedir("/api/gpu/liberar", bruto=enorme)
+        self.assertEqual((status, r["codigo"]), (400, "CAMPO_INVALIDO"))
+        self.assertIn("1 MB", r["erro"])
+
+    def test_especificacao_e_documentos_no_disco_estao_em_dia(self):
+        import contrato
+        raiz = Path(central.RAIZ)
+        guardada = json.loads((raiz / "dev" / "conformidade" / "contrato-de-bolso.json").read_text(encoding="utf-8"))
+        self.assertEqual(guardada, contrato.especificacao())
+        self.assertEqual(guardada["minimo"], contrato.VERSAO)
+        self.assertNotIn("mudancas", guardada)
+        for arquivo, perfil in (("CONTRATO.md", "laboratorio"), ("CONTRATO-DE-BOLSO.md", "bolso")):
+            no_disco = (raiz / "docs" / arquivo).read_text(encoding="utf-8").replace("\r\n", "\n")
+            self.assertEqual(no_disco, contrato.markdown(perfil), f"docs\\{arquivo} está velho: rode contrato.py --gravar")
+        bolso = contrato.markdown("bolso")
+        self.assertIn("# Contrato de bolso do Cofre", bolso)
+        self.assertIn("SEM_CHAVE", bolso)
+        self.assertNotIn("MODO_JOGO", bolso.split("## O que ficou de fora")[0])
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conformidade"))
+
+
+class _CentralQueFoge(central.Central):
+    """Uma central com dois defeitos de proposito: erro sem codigo e pedido de outro site aceito."""
+
+    def _erro(self, status, codigo, frase, **mais):
+        self._json(status, {"erro": frase} | mais)
+
+    def _local_ok(self):
+        return True
+
+
+class _CentralComChave(central.Central):
+    """Como o produto: toda rota pede a chave, menos a de saude."""
+
+    def _chave_ok(self):
+        return self.path.partition("?")[0] == "/health" or (self.headers.get("Authorization") is not None and super()._chave_ok())
+
+
+class SuiteDeConformidade(_CentralDeTeste, unittest.TestCase):
+    """A suite que qualquer implementacao do contrato de bolso roda (dev\\conformidade\\conformidade.py)."""
+
+    CHAVE = "chave-de-prova-0123456789"
+
+    def setUp(self):
+        super().setUp()
+        import conformidade
+        self.conformidade = conformidade
+        # A chave e de prova, e os servicos de verdade deste PC ficam de fora: para a suite, o chat esta desligado.
+        self.de_prova = [mock.patch.object(central, "chaves_validas", return_value={self.CHAVE}),
+                         mock.patch.object(central.sabio, "servidor_ok", return_value=False)]
+        for t in self.de_prova:
+            t.start()
+
+    def tearDown(self):
+        for t in self.de_prova:
+            t.stop()
+        super().tearDown()
+
+    def rodar(self, classe=None, chave=CHAVE, nivel="a"):
+        base = self.base
+        if classe is not None:
+            servidor = ThreadingHTTPServer(("127.0.0.1", 0), classe)
+            threading.Thread(target=servidor.serve_forever, daemon=True).start()
+            self.addCleanup(servidor.server_close)
+            self.addCleanup(servidor.shutdown)
+            base = f"http://127.0.0.1:{servidor.server_address[1]}"
+        return self.conformidade.Suite(base, chave=chave, nivel=nivel).rodar()
+
+    @staticmethod
+    def por_estado(itens, estado):
+        return sorted(i["id"] for i in itens if i["estado"] == estado)
+
+    def test_central_do_laboratorio_passa_sem_carregar_modelo(self):
+        itens = self.rodar()
+        self.assertEqual(self.por_estado(itens, "falhou"), [], [i for i in itens if i["estado"] == "falhou"])
+        self.assertGreaterEqual(len(self.por_estado(itens, "passou")), 18)
+        pulados = {i["id"]: i["detalhe"] for i in itens if i["estado"] == "pulado"}
+        self.assertIn("A22", pulados)                                              # servidor de modelos desligado: nao ha o que conferir
+        self.assertIn("desligado", pulados["A22"])
+        self.assertTrue(all(i["titulo"] and i["id"][0] == "A" for i in itens))     # so o nivel A foi pedido
+        self.assertEqual(central.RESERVAS, {})                                     # a suite liberou o que reservou
+
+    def test_acusa_a_implementacao_que_foge_do_contrato(self):
+        falhas = self.por_estado(self.rodar(_CentralQueFoge), "falhou")
+        self.assertIn("A10", falhas)                                               # erro sem o campo codigo
+        self.assertIn("A13", falhas)                                               # aceitou pedido de outro site
+        self.assertNotIn("A01", falhas)                                            # o que esta certo continua passando
+
+    def test_instalacao_que_exige_chave(self):
+        import contrato
+        with mock.patch.dict(contrato.AUTENTICACAO, {"central": "chave"}):
+            self.assertEqual(self.por_estado(self.rodar(_CentralComChave), "falhou"), [])
+            # Diz que exige, mas deixa passar sem chave: a suite acusa.
+            self.assertIn("A15", self.por_estado(self.rodar(), "falhou"))
+            # Sem a chave nao ha como conferir uma instalacao que a exige: a suite diz isso em vez de acusar a esmo.
+            sem = self.rodar(_CentralComChave, chave="")
+            self.assertEqual([i["id"] for i in sem if i["estado"] == "falhou"], ["A00"])
+            self.assertIn("chave", sem[0]["detalhe"])
+
+    def test_nivel_com_modelo_pula_sem_servidor_de_modelos(self):
+        itens = self.rodar(nivel="b")
+        nivel_b = [i for i in itens if i["id"].startswith("B")]
+        self.assertTrue(nivel_b)
+        self.assertEqual({i["estado"] for i in nivel_b}, {"pulado"})
+        self.assertEqual(self.por_estado(itens, "falhou"), [])
+
+    def test_relatorio_nao_leva_a_chave_e_resume(self):
+        itens = self.rodar()
+        r = self.conformidade.relatorio(self.base, itens, "a")
+        texto = json.dumps(r, ensure_ascii=False) + self.conformidade.texto(r)
+        self.assertNotIn(self.CHAVE, texto)
+        self.assertEqual(r["resumo"]["falharam"], 0)
+        self.assertEqual(r["resumo"]["passaram"] + r["resumo"]["pulados"], len(itens))
+        self.assertRegex(r["contrato"], r"^\d{4}\.\d{1,2}\.\d+$")
+
+    def test_julgamentos_do_nivel_com_modelo(self):
+        c = self.conformidade
+        unitario = [0.6, 0.8]
+        self.assertIsNone(c.julgar_vetores({"data": [{"index": 0, "embedding": unitario}, {"index": 1, "embedding": unitario}]}, 2))
+        self.assertIn("normalizado", c.julgar_vetores({"data": [{"index": 0, "embedding": [3.0, 4.0]}, {"index": 1, "embedding": unitario}]}, 2))
+        self.assertIn("2 vetores", c.julgar_vetores({"data": [{"index": 0, "embedding": unitario}]}, 2))
+        self.assertIsNone(c.julgar_resposta({"choices": [{"message": {"content": "ok"}}]}))
+        self.assertIn("vazio", c.julgar_resposta({"choices": [{"message": {"content": "", "reasoning_content": "pensando..."}}]}))
+        self.assertIn("marca", c.julgar_resposta({"choices": [{"message": {"content": "<|channel|>thought"}}]}))
+        chamada = {"choices": [{"message": {"content": "", "tool_calls": [{"function": {"name": "cortar_trecho",
+                                                                                         "arguments": "{\"inicio_s\": 12, \"fim_s\": 18}"}}]}}]}
+        self.assertIsNone(c.julgar_ferramenta(chamada, "cortar_trecho", {"inicio_s": 12, "fim_s": 18}))
+        self.assertIn("cortar_trecho", c.julgar_ferramenta({"choices": [{"message": {"content": "claro!"}}]}, "cortar_trecho", {}))
+        self.assertIn("fim_s", c.julgar_ferramenta(chamada, "cortar_trecho", {"inicio_s": 12, "fim_s": 20}))
+
+    def test_versao_mais_velha_que_a_especificacao_e_acusada(self):
+        import contrato
+        with mock.patch.object(contrato, "VERSAO", "2026.11.9"):
+            self.assertIn("A02", self.por_estado(self.rodar(), "falhou"))
+        self.assertTrue(self.conformidade.versao_tupla("2026.12.10") > self.conformidade.versao_tupla("2026.12.9"))
 
 
 class ProvasDeMedir(unittest.TestCase):
@@ -1456,6 +1659,253 @@ class ProvasDeMedir(unittest.TestCase):
         self.assertEqual((r["acertos"], r["total"], r["mrr"], r["dimensao"]), (12, 12, 1.0, 16))
         self.assertTrue(all(x.startswith("T: ") for x in enviados[0]))
         self.assertTrue(all(x.startswith("P: ") for x in enviados[1]))
+
+
+class ListaUnica(unittest.TestCase):
+    """A lista unica de modelos (GET /api/lista): um formato so para o Cofre e o Estudio, com os cortes da regra."""
+
+    CAT = {
+        "regras": {"cortes": {"agente": {"ferramentas_min": 0.6, "instrucao_min": 0.6, "geracao_min_tok_s": 10},
+                              "conversa": {"instrucao_min": 0.6, "geracao_min_tok_s": 10},
+                              "busca": {"acerto_min": 0.6, "trechos_min_por_s": 5},
+                              "transcricao": {"vezes_o_tempo_real_min": 1}},
+                   "empate": {"margem_de_acertos": 1, "desempate": ["memoria", "velocidade"]}},
+        "modelos": [
+            {"id": "pequeno", "nome": "Pequeno", "tipo": "leve", "origem": "google/pequeno-it", "repo": "google/pequeno-it-gguf",
+             "arquivos": [{"caminho": "pequeno-q4_0.gguf"}, {"caminho": "pequeno-mmproj.gguf", "destino": "mmproj-pequeno.gguf"}],
+             "parametros": "2B", "licenca": "apache-2.0", "motor": "llama.cpp", "contexto": 32768, "teste": True},
+            {"id": "de-terceiro", "nome": "De terceiro", "tipo": "llm", "origem": "google/grande-it", "repo": "unsloth/grande-it-GGUF",
+             "arquivos": [{"caminho": "grande-Q4_K_M.gguf"}, {"caminho": "MTP/mtp-grande-Q8_0.gguf"}],
+             "parametros": "12B", "licenca": "gemma", "motor": "llama.cpp", "contexto": 32768},
+            {"id": "so-conversa", "nome": "Só conversa", "tipo": "leve", "origem": "lab/so-conversa", "repo": "lab/so-conversa-GGUF",
+             "arquivos": [{"caminho": "so-conversa.gguf"}], "licenca": "mit", "motor": "llama.cpp", "contexto": 8192},
+            {"id": "buscador", "nome": "Buscador", "tipo": "embeddings", "origem": "google/buscador", "repo": "ggml-org/buscador-GGUF",
+             "arquivos": [{"caminho": "buscador-Q8_0.gguf"}], "licenca": "apache-2.0", "motor": "llama.cpp", "contexto": 8192,
+             "prefixo_pergunta": "pergunta: ", "prefixo_trecho": "trecho: "},
+            {"id": "ouvinte", "nome": "Ouvinte", "tipo": "audio", "origem": "openai/ouvinte", "repo": "ggerganov/whisper.cpp",
+             "arquivos": [{"caminho": "ggml-ouvinte.bin"}], "licenca": "mit", "motor": "whisper.cpp"},
+            {"id": "nao-baixado", "nome": "Não baixado", "tipo": "llm", "origem": "x/y", "repo": "x/y", "licenca": "mit", "motor": "llama.cpp"},
+        ]}
+    EST = {"modelos": {
+        "pequeno": {"completo": True, "repo_sha": "a" * 40, "arquivos": {
+            "pequeno-q4_0.gguf": {"destino": "modelos\\leve\\pequeno\\pequeno-q4_0.gguf", "tamanho": 3000, "sha256": "1" * 64},
+            "pequeno-mmproj.gguf": {"destino": "modelos\\leve\\pequeno\\mmproj-pequeno.gguf", "tamanho": 900, "sha256": "2" * 64}}},
+        "de-terceiro": {"completo": True, "repo_sha": "b" * 40, "arquivos": {
+            "grande-Q4_K_M.gguf": {"destino": "modelos\\llm\\grande\\grande-Q4_K_M.gguf", "tamanho": 7000, "sha256": "3" * 64},
+            "MTP/mtp-grande-Q8_0.gguf": {"destino": "modelos\\llm\\grande\\mtp-grande-Q8_0.gguf", "tamanho": 400, "sha256": "4" * 64}}},
+        "so-conversa": {"completo": True, "repo_sha": "c" * 40, "arquivos": {
+            "so-conversa.gguf": {"destino": "modelos\\leve\\so-conversa.gguf", "tamanho": 2000, "sha256": "5" * 64}}},
+        "buscador": {"completo": True, "repo_sha": "d" * 40, "arquivos": {
+            "buscador-Q8_0.gguf": {"destino": "modelos\\embeddings\\buscador-Q8_0.gguf", "tamanho": 800, "sha256": "6" * 64}}},
+        "ouvinte": {"completo": True, "repo_sha": "e" * 40, "arquivos": {
+            "ggml-ouvinte.bin": {"destino": "modelos\\audio\\ggml-ouvinte.bin", "tamanho": 870, "sha256": "7" * 64}}},
+        "nao-baixado": {"completo": False}}}
+    PROVAS = {"instrucao": {"acertos": 5, "total": 5}, "nao_inventar": {"acertos": 5, "total": 5},
+              "ferramentas": {"acertos": 5, "total": 5, "paralelo": True}, "acertos": 15, "total": 15, "falhas": [], "quando": "2026-12-23"}
+    MED = {"motor": "llama.cpp b12138", "maquina": {"processador": "Processador de prova", "placa": "Placa de prova, 12282 MiB", "ram_gb": 63},
+           "modelos": {
+               "pequeno": {
+                   "proprio": {"padrao": {"carga_s": 6.1, "leitura_tok_s": 3567.4, "geracao_tok_s": 168.3, "vram_mb": 2840, "contexto": 32768,
+                                          "wh_por_pergunta": 0.0439, "ram_pico_mb": 2255, "mtp": False, "quando": "2026-12-23"}},
+                   "qualidade": PROVAS, "visao": {"acertos": 3, "total": 3, "falhas": [], "quando": "2026-12-23"},
+                   "processador": {"carga_s": 3.2, "leitura_tok_s": 316.5, "geracao_tok_s": 33.2, "vram_mb": 0, "contexto": 8192,
+                                   "wh_por_pergunta": 0.4799, "ram_pico_mb": 2905, "quando": "2026-12-23"},
+                   "motores": {
+                       "vulkan-b11901": {"carga_s": 5.0, "leitura_tok_s": 4521.5, "geracao_tok_s": 193.5, "vram_mb": 2831, "contexto": 32768,
+                                         "provas": PROVAS | {"instrucao": {"acertos": 4, "total": 5}, "falhas": ["instrucao:frase-curta"]},
+                                         "imagem": {"acertos": 3, "total": 3, "falhas": []}, "modo": "placa", "dispositivo": "Vulkan0",
+                                         "quando": "2026-12-23"},
+                       "vulkan-b11901-integrada": {"geracao_tok_s": 7.4, "leitura_tok_s": 68.9, "vram_mb": 6, "contexto": 32768,
+                                                   "modo": "placa", "dispositivo": "Vulkan1", "quando": "2026-12-23"},
+                       "cpu-b11901": {"geracao_tok_s": 32.8, "leitura_tok_s": 293.2, "vram_mb": 0, "contexto": 8192, "modo": "processador",
+                                      "quando": "2026-12-23"}},
+                   "limite_vram": {"4096": {"geracao_tok_s": 195.5, "leitura_tok_s": 4639.6, "vram_mb": 1767, "contexto": 8192,
+                                            "ram_pico_mb": 2025, "quando": "2026-12-23"}},
+                   "processador_fios": {"4": {"geracao_tok_s": 9.1, "leitura_tok_s": 80.0, "vram_mb": 0, "contexto": 8192, "fios": 4,
+                                              "quando": "2026-12-23"}},
+                   "raciocinio": {"padrao": "ligado", "desliga": True, "limite": True, "quando": "2026-12-23"},
+                   "tarefas_do_estudio": {"cuda": {"acertos": 9, "total": 10, "raciocinio": "ligado", "rodadas": 3, "segundos": 72,
+                                                   "fonte": "Estúdio", "quando": "2026-12-23"}}},
+               "de-terceiro": {"placa": {"carga_s": 9.0, "leitura_tok_s": 2161.0, "geracao_tok_s": 127.0, "vram_mb": 8500, "contexto": 32768,
+                                         "wh_por_pergunta": 0.05, "quando": "2026-12-23"},
+                               "proprio": {"padrao": {"geracao_tok_s": 134.0, "leitura_tok_s": 2349.0, "vram_mb": 8300, "contexto": 32768,
+                                                      "mtp": True, "quando": "2026-12-23"},
+                                           "sem-mtp": {"geracao_tok_s": 52.0, "leitura_tok_s": 2300.0, "vram_mb": 7900, "contexto": 32768,
+                                                       "mtp": False, "quando": "2026-12-23"}},
+                               "qualidade": PROVAS | {"ferramentas": {"acertos": 2, "total": 5, "paralelo": False}},
+                               "processador": {"geracao_tok_s": 7.7, "leitura_tok_s": 60.0, "vram_mb": 0, "contexto": 8192,
+                                               "ram_pico_mb": 14700, "quando": "2026-12-23"}},
+               "buscador": {"proprio": {"padrao": {"carga_s": 3.0, "dimensao": 768, "trechos_s": 175, "vram_mb": 1017, "wh_do_lote": 0.007,
+                                                   "quando": "2026-12-23"}},
+                            "busca": {"acertos": 10, "total": 12, "mrr": 0.892, "dimensao": 768, "quando": "2026-12-23"},
+                            "busca_de_imagem": {"acertos": 8, "total": 8, "mrr": 1.0, "quando": "2026-12-23"},
+                            "processador": {"dimensao": 768, "trechos_s": 3, "vram_mb": 0, "ram_pico_mb": 524, "quando": "2026-12-23"}},
+               "ouvinte": {"transcricao": {
+                   "cuda": {"carga_s": 1.2, "segundos": 4.0, "segundos_de_audio": 60.0, "vezes_o_tempo_real": 15.0, "vram_mb": 1400,
+                            "ram_pico_mb": 900, "erro_de_palavras": 0.02, "palavras": 150, "motor": "whisper.cpp b5130", "quando": "2026-12-23"},
+                   "processador-2-fios": {"segundos": 120.0, "segundos_de_audio": 60.0, "vezes_o_tempo_real": 0.5, "vram_mb": 0, "fios": 2,
+                                          "erro_de_palavras": 0.02, "palavras": 150, "motor": "whisper.cpp b5130", "quando": "2026-12-23"}}},
+           }}
+    PAPEIS = [{"id": "studio-agente", "grupo": "Studio", "modelo": "de-terceiro"}, {"id": "principal", "grupo": "Responder", "modelo": "so-conversa"}]
+
+    @classmethod
+    def setUpClass(cls):
+        import lista
+        cls.lista = lista
+        cls.d = lista.montar(cls.CAT, cls.EST, cls.MED, cls.PAPEIS)
+        cls.por_id = {m["id"]: m for m in cls.d["modelos"]}
+
+    def medida(self, modelo, jeito, variante=None):
+        return next(x for x in self.por_id[modelo]["medidas"] if x["jeito"] == jeito and x.get("variante") == variante)
+
+    def test_cabecalho_com_os_cortes_do_catalogo(self):
+        d = self.d
+        self.assertEqual((d["formato"], d["regras"]), (1, self.CAT["regras"]))
+        self.assertRegex(d["gerado_em"], r"^\d{4}-\d{2}-\d{2}$")
+        self.assertEqual(d["maquinas"], {"laboratorio": self.MED["maquina"]})
+        self.assertEqual(sorted(self.por_id), ["buscador", "de-terceiro", "ouvinte", "pequeno", "so-conversa"])   # so o que foi baixado
+        self.assertTrue({"conversa", "agente", "visao", "busca", "transcricao"} <= set(d["papeis"]))
+        self.assertEqual(self.lista.validar(d), [])
+
+    def test_arquivo_do_fabricante_e_oficial_e_licenca_livre_pode_vender(self):
+        m = self.por_id["pequeno"]
+        self.assertEqual((m["fabricante"], m["papeis"], m["situacao"]), ("google", ["conversa", "agente", "visao"], "em teste"))
+        self.assertEqual(m["licenca"], {"nome": "apache-2.0", "spdx": "Apache-2.0", "pode_vender": True, "pode_embutir": True,
+                                        "texto": "https://spdx.org/licenses/Apache-2.0.html"})
+        self.assertEqual(m["arquivos"], [
+            {"uso": "pesos", "repositorio": "google/pequeno-it-gguf", "revisao": "a" * 40, "caminho": "pequeno-q4_0.gguf",
+             "bytes": 3000, "sha256": "1" * 64, "oficial": True, "quantizacao": "Q4_0"},
+            {"uso": "imagem", "repositorio": "google/pequeno-it-gguf", "revisao": "a" * 40, "caminho": "pequeno-mmproj.gguf",
+             "bytes": 900, "sha256": "2" * 64, "oficial": True, "quantizacao": None}])
+        self.assertEqual(m["bytes"], 3900)
+        self.assertEqual(m["capacidades"], {"ferramentas": True, "em_paralelo": True, "imagem": True, "contexto_max": 32768,
+                                            "raciocinio": "liga e desliga", "limite_de_raciocinio": True, "dimensao": None})
+
+    def test_arquivo_de_terceiro_nao_e_oficial_e_licenca_propria_nao_se_assume(self):
+        m = self.por_id["de-terceiro"]
+        self.assertEqual([(a["uso"], a["oficial"]) for a in m["arquivos"]], [("pesos", False), ("mtp", False)])
+        self.assertEqual((m["licenca"]["spdx"], m["licenca"]["pode_vender"], m["licenca"]["pode_embutir"]), (None, None, None))
+        self.assertIn("não assumir", m["licenca"]["nota"])
+        self.assertEqual((m["em_uso"], m["situacao"]), (["studio-agente"], "em uso"))
+        self.assertEqual(self.por_id["so-conversa"]["em_uso"], [])                 # papel fora do contrato nao aparece
+        self.assertEqual(self.por_id["so-conversa"]["situacao"], "laboratório")
+        self.assertIsNone(m["capacidades"]["raciocinio"])                          # nao medido: nulo, nunca suposto
+
+    def test_cada_jeito_de_rodar_tem_a_sua_medida_e_as_suas_provas(self):
+        cuda = self.medida("pequeno", "cuda")
+        self.assertEqual((cuda["maquina"], cuda["motor"], cuda["data"], cuda["contexto"]), ("laboratorio", "llama.cpp b12138", "2026-12-23", 32768))
+        self.assertEqual((cuda["geracao_tok_s"], cuda["leitura_tok_s"], cuda["vram_mb"], cuda["ram_mb"], cuda["carga_s"]),
+                         (168.3, 3567.4, 2840, 2255, 6.1))
+        self.assertEqual(cuda["provas"]["instrucao"], {"acertos": 5, "total": 5})
+        self.assertEqual(cuda["provas"]["imagem"], {"acertos": 3, "total": 3})
+        self.assertEqual(cuda["raciocinio"], "desligado")                          # as provas rodam com o raciocinio desligado
+        vulkan = self.medida("pequeno", "vulkan")
+        self.assertEqual((vulkan["motor"], vulkan["provas"]["instrucao"]), ("llama.cpp b11901", {"acertos": 4, "total": 5}))
+        self.assertEqual(vulkan["provas"]["falhas"], ["instrucao:frase-curta"])
+        self.assertEqual(self.medida("pequeno", "vulkan", "video-integrado")["geracao_tok_s"], 7.4)
+        self.assertEqual(self.medida("pequeno", "processador")["motor"], "llama.cpp b12138")
+        self.assertEqual(self.medida("pequeno", "processador", "cpu-b11901")["motor"], "llama.cpp b11901")
+        self.assertNotIn("provas", {k for k, v in self.medida("pequeno", "processador").items() if v})   # sem prova neste jeito
+
+    def test_medida_simulada_vale_como_teto(self):
+        limite = self.medida("pequeno", "cuda", "limite-4096")
+        self.assertEqual((limite["limite_vram_mb"], limite["velocidade_e_teto"], limite["vram_mb"], limite["grau"]), (4096, True, 1767, 2))
+        fios = self.medida("pequeno", "processador", "4-fios")
+        self.assertEqual((fios["fios"], fios["velocidade_e_teto"], fios["geracao_tok_s"]), (4, True, 9.1))
+        self.assertFalse(self.medida("pequeno", "cuda")["velocidade_e_teto"])
+
+    def test_no_servidor_de_modelos_e_a_medida_principal_e_as_variantes_ficam_ao_lado(self):
+        self.assertEqual(self.medida("de-terceiro", "cuda")["geracao_tok_s"], 127.0)
+        self.assertEqual(self.medida("de-terceiro", "cuda", "servidor-proprio")["geracao_tok_s"], 134.0)
+        sem = self.medida("de-terceiro", "cuda", "sem-mtp")
+        self.assertEqual((sem["geracao_tok_s"], sem["mtp"]), (52.0, False))
+        self.assertNotIn("provas", {k for k, v in sem.items() if v})
+
+    def test_tarefas_do_estudio_sao_prova_de_grau_3(self):
+        cuda = self.medida("pequeno", "cuda")
+        self.assertEqual(cuda["grau"], 3)
+        self.assertEqual(cuda["provas"]["tarefas_do_estudio"]["acertos"], 9)
+        self.assertEqual(cuda["provas"]["tarefas_do_estudio"]["raciocinio"], "ligado")
+        self.assertEqual((self.medida("pequeno", "vulkan")["grau"], self.por_id["pequeno"]["grau"]), (2, 3))
+        self.assertEqual(self.por_id["so-conversa"]["grau"], 1)                    # sem medida: so a ficha do fabricante
+        self.assertEqual(self.por_id["so-conversa"]["medidas"], [])
+
+    def test_busca_e_transcricao_tem_as_suas_medidas(self):
+        b = self.por_id["buscador"]
+        self.assertEqual((b["papeis"], b["uso"]), (["busca"], {"prefixo_pergunta": "pergunta: ", "prefixo_trecho": "trecho: "}))
+        self.assertEqual(b["capacidades"]["dimensao"], 768)
+        cuda = self.medida("buscador", "cuda")
+        self.assertEqual((cuda["trechos_s"], cuda["provas"]["busca"], cuda["provas"]["busca_de_imagem"]),
+                         (175, {"acertos": 10, "total": 12}, {"acertos": 8, "total": 8}))
+        self.assertFalse(b["arquivos"][0]["oficial"])                              # repositorio do motor, nao do fabricante
+        o = self.por_id["ouvinte"]
+        self.assertEqual(o["papeis"], ["transcricao"])
+        t = self.medida("ouvinte", "cuda")
+        self.assertEqual((t["vezes_o_tempo_real"], t["motor"], t["provas"]["transcricao"]),
+                         (15.0, "whisper.cpp b5130", {"erro_de_palavras": 0.02, "palavras": 150}))
+        self.assertEqual(self.medida("ouvinte", "processador", "2-fios")["vezes_o_tempo_real"], 0.5)
+
+    def test_cortes_eliminam_por_papel_e_por_jeito_de_rodar(self):
+        cortes = self.lista.aplicar_cortes
+        agente = {r["id"]: r for r in cortes(self.d, "agente", "cuda")}
+        self.assertTrue(agente["pequeno"]["passa"])
+        self.assertFalse(agente["de-terceiro"]["passa"])                           # 2 de 5 em ferramentas
+        self.assertIn("ferramentas", agente["de-terceiro"]["motivos"][0])
+        conversa = {r["id"]: r for r in cortes(self.d, "conversa", "cuda")}
+        self.assertTrue(conversa["de-terceiro"]["passa"])                          # errar ferramentas nao tira da conversa
+        self.assertNotIn("buscador", conversa)                                     # so quem tem o papel
+        lento = {r["id"]: r for r in cortes(self.d, "conversa", "processador")}
+        self.assertFalse(lento["de-terceiro"]["passa"])                            # 7,7 tokens por segundo no processador
+        self.assertIn("10", lento["de-terceiro"]["motivos"][0])
+        self.assertTrue(lento["pequeno"]["passa"])
+        self.assertEqual(lento["pequeno"]["prova_de"], "cuda")                     # a prova de qualidade veio de outro jeito: fica dito
+
+    def test_sem_medida_ninguem_passa(self):
+        conversa = {r["id"]: r for r in self.lista.aplicar_cortes(self.d, "conversa", "cuda")}
+        self.assertIsNone(conversa["so-conversa"]["passa"])
+        self.assertIn("sem medida", conversa["so-conversa"]["motivos"][0])
+        self.assertIsNone({r["id"]: r for r in self.lista.aplicar_cortes(self.d, "conversa", "vulkan")}["de-terceiro"]["passa"])
+
+    def test_cortes_de_busca_e_de_transcricao(self):
+        self.assertTrue(self.lista.aplicar_cortes(self.d, "busca", "cuda")[0]["passa"])
+        busca_cpu = self.lista.aplicar_cortes(self.d, "busca", "processador")[0]
+        self.assertFalse(busca_cpu["passa"])                                       # 3 trechos por segundo: abaixo de 5
+        self.assertTrue(self.lista.aplicar_cortes(self.d, "transcricao", "cuda")[0]["passa"])
+        self.assertIsNone(self.lista.aplicar_cortes(self.d, "transcricao", "processador")[0]["passa"])   # so ha a medida com 2 fios: e teto, nao prova
+
+    def test_fonte_oficial_e_licenca_saem_ao_lado_do_corte(self):
+        r = {x["id"]: x for x in self.lista.aplicar_cortes(self.d, "conversa", "cuda")}
+        self.assertEqual((r["pequeno"]["licenca_ok"], r["pequeno"]["fonte_oficial"], r["pequeno"]["pode_ir_no_produto"]), (True, True, True))
+        self.assertEqual((r["de-terceiro"]["licenca_ok"], r["de-terceiro"]["fonte_oficial"], r["de-terceiro"]["pode_ir_no_produto"]),
+                         (False, False, False))
+
+    def test_validador_acusa_o_que_esta_errado(self):
+        import copy
+        ruim = copy.deepcopy(self.d)
+        ruim["formato"] = 2
+        del ruim["modelos"][0]["licenca"]
+        ruim["modelos"][1]["arquivos"][0]["sha256"] = "curto"
+        ruim["modelos"][1]["medidas"][0]["jeito"] = "magia"
+        erros = self.lista.validar(ruim)
+        self.assertEqual(len(erros), 4)
+        self.assertTrue(any(e.startswith("formato:") for e in erros))
+        self.assertTrue(any("modelos[0]" in e and "licenca" in e for e in erros))
+        self.assertTrue(any("modelos[1].arquivos[0].sha256" in e for e in erros))
+        self.assertTrue(any("modelos[1].medidas[0].jeito" in e for e in erros))
+        self.assertEqual(self.lista.validar([]), ["(raiz): deveria ser object"])
+
+    def test_lista_de_verdade_segue_o_esquema_e_nao_leva_nada_deste_disco(self):
+        import contrato
+        d = self.lista.montar()
+        self.assertEqual(self.lista.validar(d), [])
+        texto = json.dumps(d, ensure_ascii=False)
+        for proibido in ("A:\\\\", "D:\\\\", "Users", "modelos\\\\"):
+            self.assertNotIn(proibido, texto)
+        ids = {m["id"] for m in d["modelos"]}
+        for p in contrato.papeis_do_contrato():
+            self.assertIn(str(p.get("modelo")), ids)                              # todo modelo de papel do contrato esta na lista
+        self.assertEqual(len(ids), len(d["modelos"]))
+        self.assertEqual(set(d["regras"]["cortes"]), {"agente", "conversa", "busca", "transcricao"})   # os cortes moram no catalogo
 
 
 if __name__ == "__main__":

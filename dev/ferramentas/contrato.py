@@ -6,11 +6,20 @@
 O contrato do Cofre com outros programas (o editor Estudio e o "Cofre de bolso" que ele leva): as rotas, os campos,
 os erros, os papeis e as prioridades da reserva da placa, num so lugar e sem nada pessoal.
 
-A Central serve este contrato em GET /api/contrato e mostra o numero em GET /api/estado e GET /health. O mesmo
-texto vira docs\\CONTRATO.md:  contrato.py --md
+Dois perfis do mesmo contrato:
+  laboratorio  o que a Central desta maquina serve (GET /api/contrato, docs\\CONTRATO.md)
+  bolso        o mesmo, reduzido ao que o produto leva: sem modo jogo, sem os servicos e as portas so desta maquina
+               (GET /api/contrato?perfil=bolso, docs\\CONTRATO-DE-BOLSO.md). A especificacao que a suite de
+               conformidade confere em qualquer implementacao sai daqui: dev\\conformidade\\contrato-de-bolso.json
 
-Mudou algo para quem usa (rota, campo, erro, papel, porta)? Suba VERSAO (AAAA.MM.N) e ponha uma linha em MUDANCAS.
-Trocar o modelo de um papel nao muda VERSAO: muda "papeis_rev" e entra sozinho na lista de mudancas.
+Uso:
+  contrato.py                  # o documento do laboratorio, em JSON
+  contrato.py --bolso          # o de bolso, em JSON
+  contrato.py --md [--bolso]   # em Markdown
+  contrato.py --gravar         # regrava os dois .md e a especificacao (rode depois de mudar este arquivo)
+
+Mudou algo para quem usa (rota, campo, erro, papel, porta)? Suba VERSAO (AAAA.MM.N), ponha uma linha em MUDANCAS e
+rode --gravar. Trocar o modelo de um papel nao muda VERSAO: muda "papeis_rev" e entra sozinho na lista de mudancas.
 """
 from __future__ import annotations
 
@@ -22,11 +31,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import papeis  # noqa: E402
 
-VERSAO = "2026.12.4"
+VERSAO = "2026.12.5"
 GRUPO = "Studio"  # os papeis que o contrato promete (grupo em catalogo\papeis.json)
+RAIZ = Path(__file__).resolve().parents[2]
+ARQUIVOS = {"laboratorio": RAIZ / "docs" / "CONTRATO.md", "bolso": RAIZ / "docs" / "CONTRATO-DE-BOLSO.md"}
+ESPECIFICACAO = RAIZ / "dev" / "conformidade" / "contrato-de-bolso.json"
 
 # A mais nova primeiro. "quebra": quem usava a versao anterior precisa mudar algo.
 MUDANCAS = [
+    {"versao": "2026.12.5", "data": "2026-12-23", "quebra": False,
+     "texto": "Rota nova: GET /api/lista, a lista única de modelos (formato 1), com os cortes da regra de recomendação. /api/fichas continua igual até o Estúdio trocar."},
+    {"versao": "2026.12.5", "data": "2026-12-23", "quebra": False,
+     "texto": "Contrato de bolso: GET /api/contrato?perfil=bolso devolve o contrato reduzido ao que o produto leva. O documento ganhou os campos perfil e autenticacao."},
+    {"versao": "2026.12.5", "data": "2026-12-23", "quebra": False,
+     "texto": "A Central confere a chave quando ela vem: sem o cabeçalho Authorization o pedido passa como antes; com uma chave errada, recebe 401 SEM_CHAVE. Mande a chave também à Central: o produto vai pedir."},
+    {"versao": "2026.12.5", "data": "2026-12-23", "quebra": False,
+     "texto": "Duas regras novas para quem usa: ignore os campos que não conhece, e trate um 409 de código desconhecido como recusa."},
+    {"versao": "2026.12.5", "data": "2026-12-23", "quebra": False,
+     "texto": "Corrigido: um POST recusado (403 ou 401) às vezes chegava como conexão cortada, porque a Central respondia antes de ler o corpo. Agora o erro sempre chega. Corpo acima de 1 MB recebe 400 CAMPO_INVALIDO."},
     {"versao": "2026.12.4", "data": "2026-12-23", "quebra": False,
      "texto": "Documentado o limite de raciocínio por pedido na porta 8080: reasoning_budget_tokens. Evita o raciocínio que gasta o max_tokens e volta sem resposta."},
     {"versao": "2026.12.3", "data": "2026-12-23", "quebra": False,
@@ -65,25 +87,35 @@ MUDANCAS = [
      "texto": "Chave só do Estúdio, separada da principal, que pode ser trocada sem afetar o resto."},
 ]
 
-REGRAS = [
-    "Tudo escuta só em 127.0.0.1. Chame a Central pelo seu programa, não pela página do navegador: pedido com Origin de outro endereço recebe 403.",
-    "Todo POST leva Content-Type: application/json.",
-    "Decida pelo status HTTP e pelo campo codigo. O texto de erro pode mudar.",
-    "A porta 8080 (modelos) pede a chave no cabeçalho Authorization: Bearer. A Central (8070) não pede chave.",
-    "No campo model da porta 8080, use o nome do papel. O modelo por trás pode mudar; o nome do papel não.",
-    "Com modo_jogo verdadeiro, não ligue nada e não use a placa de vídeo.",
-    "Desligue ou descarregue só o que você ligou ou carregou.",
-    "A reserva da placa é um acordo entre programas: o servidor de modelos não a consulta. Numa reserva para trabalho fora do servidor de modelos (render, transcrição), não chame o modelo enquanto ela durar.",
-    "Rodada longa com um modelo (testes, medidas, uma sessão do agente que não pode parar no meio): reserve o tamanho dele (vram_mb das fichas) antes de carregá-lo, diga o motivo, renove enquanto durar e libere no fim. Os outros programas esperam pelo tente_em_s.",
-    "Sem reserva, um modelo parado pode sair da memória a pedido de outro programa. Ele volta sozinho no pedido seguinte; só o tempo de carga se perde.",
-    "Antes de um pedido que vai carregar modelo (carregado falso em /api/modelos), olhe /api/gpu: havendo reserva de outro programa e o modelo não cabendo em disponivel_mb, espere a reserva vencer.",
-    "Modelos em teste (em_teste em /api/modelos) são pedidos pelo id, um por vez, e descarregados no fim com /api/descarregar. Eles saem da lista sem aviso de quebra.",
+# Quem pede chave. "chave": sem ela, 401. "opcional": sem ela o pedido passa, mas a chave errada e recusada.
+AUTENTICACAO = {"central": "opcional", "modelos": "chave"}
+
+# (perfil, regra). "todos" vale nos dois perfis; "lab" so nesta maquina; "bolso" so no contrato de bolso.
+_REGRAS = [
+    ("todos", "Tudo escuta só em 127.0.0.1. Chame a central pelo seu programa, não pela página do navegador: pedido com Origin de outro endereço recebe 403."),
+    ("todos", "Todo POST leva Content-Type: application/json."),
+    ("todos", "Decida pelo status HTTP e pelo campo codigo. O texto de erro pode mudar."),
+    ("lab", "A porta 8080 (modelos) pede a chave no cabeçalho Authorization: Bearer. A Central (8070) não pede: sem o cabeçalho o pedido passa, mas uma chave errada recebe 401 SEM_CHAVE. Mande a chave também à Central: o produto vai pedir em toda rota."),
+    ("bolso", "Mande a chave em todo pedido, no cabeçalho Authorization: Bearer, também à central. Só /health responde sem chave. O campo autenticacao diz o que a instalação exige: \"chave\" recusa o pedido sem chave (401 SEM_CHAVE); \"opcional\" deixa passar o pedido sem chave, mas recusa a chave errada."),
+    ("bolso", "Os endereços não são fixos: a central e o servidor de modelos podem estar em qualquer porta desta máquina, ou na mesma. Leia os dois em enderecos."),
+    ("todos", "No campo model do servidor de modelos, use o nome do papel. O modelo por trás pode mudar; o nome do papel não."),
+    ("lab", "Com modo_jogo verdadeiro, não ligue nada e não use a placa de vídeo."),
+    ("todos", "Desligue ou descarregue só o que você ligou ou carregou."),
+    ("todos", "A reserva da placa é um acordo entre programas: o servidor de modelos não a consulta. Numa reserva para trabalho fora do servidor de modelos (render, transcrição), não chame o modelo enquanto ela durar."),
+    ("todos", "Rodada longa com um modelo (testes, medidas, uma sessão do agente que não pode parar no meio): reserve o tamanho dele (vram_mb, em /api/modelos) antes de carregá-lo, diga o motivo, renove enquanto durar e libere no fim. Os outros programas esperam pelo tente_em_s."),
+    ("todos", "Sem reserva, um modelo parado pode sair da memória a pedido de outro programa. Ele volta sozinho no pedido seguinte; só o tempo de carga se perde."),
+    ("todos", "Antes de um pedido que vai carregar modelo (carregado falso em /api/modelos), olhe /api/gpu: havendo reserva de outro programa e o modelo não cabendo em disponivel_mb, espere a reserva vencer."),
+    ("todos", "Modelos em teste (em_teste em /api/modelos) são pedidos pelo id, um por vez, e descarregados no fim com /api/descarregar. Eles saem da lista sem aviso de quebra."),
+    ("todos", "Ignore os campos que você não conhece: uma instalação pode mandar mais do que o contrato pede."),
+    ("todos", "Trate um 409 com código que você não conhece como recusa: não repita antes de tente_em_s, ou de 30 segundos quando ele não vier."),
 ]
 
 PRIORIDADES = [
     {"de": 0, "ate": 2, "nome": "só se couber", "efeito": "Usa só a memória livre. Nunca tira um modelo da memória.",
      "uso": "transcrição, pré-visualização e tudo que também roda no processador"},
-    {"de": 3, "ate": 7, "nome": "pode pedir espaço", "efeito": "Se faltar memória, tira da memória os modelos parados do chat (o menor que resolve) e o que o ComfyUI parado guarda. Com um modelo em uso (respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO.",
+    {"de": 3, "ate": 7, "nome": "pode pedir espaço",
+     "efeito": "Se faltar memória, tira da memória os modelos parados do chat (o menor que resolve) e o que o ComfyUI parado guarda. Com um modelo em uso (respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO.",
+     "efeito_bolso": "Se faltar memória, tira da memória os modelos parados (o menor que resolve). Com um modelo em uso (respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO.",
      "uso": "render e exportação (use 5)"},
     {"de": 8, "ate": 10, "nome": "urgente", "efeito": "Tira os modelos da memória mesmo que um esteja respondendo: a resposta em andamento é cortada.",
      "uso": "só a pedido direto da pessoa"},
@@ -91,24 +123,29 @@ PRIORIDADES = [
 NOTA_PRIORIDADE = ("O número não ordena reservas: uma reserva nunca derruba outra. Com descarregar: false, qualquer prioridade "
                    "se comporta como 0 a 2. O agente não precisa de reserva: o servidor de modelos cuida da própria memória.")
 
+# "so": "lab" = o erro so existe nesta maquina.
 ERROS = [
     {"status": 400, "codigo": "JSON_INVALIDO", "quando": "O corpo não é JSON."},
     {"status": 400, "codigo": "CAMPO_INVALIDO", "quando": "Falta um campo obrigatório ou o valor tem o tipo errado. O campo erro diz qual."},
+    {"status": 401, "codigo": "SEM_CHAVE", "quando": "Falta a chave, ou ela não vale. No servidor de modelos o corpo vem no formato OpenAI (error.message), sem codigo."},
     {"status": 403, "codigo": "ORIGEM", "quando": "Pedido vindo de outro site, ou POST sem Content-Type: application/json."},
     {"status": 404, "codigo": "ROTA", "quando": "A rota não existe."},
     {"status": 404, "codigo": "NAO_ENCONTRADO", "quando": "Token de reserva vencido ou liberado; papel ou modelo desconhecido."},
-    {"status": 409, "codigo": "MODO_JOGO", "quando": "Modo jogo ligado: nada liga e a placa não é cedida."},
+    {"status": 409, "codigo": "MODO_JOGO", "quando": "Modo jogo ligado: nada liga e a placa não é cedida.", "so": "lab"},
     {"status": 409, "codigo": "SEM_VRAM", "quando": "Não cabe. Veja disponivel_mb, reservas e tente_em_s."},
     {"status": 409, "codigo": "OCUPADO", "quando": "Um modelo está em uso (respondendo, ou no meio de uma tarefa em passos), ou outra medida está em andamento. Veja tente_em_s."},
     {"status": 409, "codigo": "SERVICO_DESLIGADO", "quando": "O serviço que a rota usa não está ligado."},
     {"status": 409, "codigo": "NAO_SERVIDO", "quando": "O modelo está baixado, mas o servidor de modelos não o serve: está fora dos papéis e sem a marca de teste."},
     {"status": 409, "codigo": "NAO_E_SEU", "quando": "Desligar um serviço que outro ligou, sem forcar."},
-    {"status": 500, "codigo": "INTERNO", "quando": "Defeito da Central. O pedido estava certo."},
+    {"status": 500, "codigo": "INTERNO", "quando": "Defeito da central. O pedido estava certo."},
 ]
 
+# "bolso" em cada rota: False = a rota nao vai no contrato de bolso; um dicionario = o que muda nele (por parte da
+# rota; campo com None sai, parte com None sai inteira).
 ROTAS = [
     {"metodo": "GET", "rota": "/health", "resposta": {"status": "ok", "contrato": "versão do contrato"}},
-    {"metodo": "GET", "rota": "/api/contrato", "resposta": "este documento, em JSON"},
+    {"metodo": "GET", "rota": "/api/contrato", "consulta": {"perfil": "bolso devolve o contrato reduzido ao que o produto leva"},
+     "resposta": "este documento, em JSON", "bolso": {"consulta": None}},
     {"metodo": "GET", "rota": "/api/estado", "resposta": {
         "contrato": "versão do contrato (texto, AAAA.MM.N)",
         "contrato_mudancas": "as últimas mudanças: [{data, versao, quebra, texto}], a mais nova primeiro",
@@ -121,7 +158,9 @@ ROTAS = [
         "memoria": "{ram_livre_gb, ram_total_gb}",
         "reservas_gpu": "[{quem, vram_mb, prioridade, motivo, expira_em}]",
         "pc_w": "consumo estimado do computador, em watts"},
-     "nota": "Os outros campos são do painel e podem mudar sem aviso."},
+     "nota": "Os outros campos são do painel e podem mudar sem aviso.",
+     "bolso": {"resposta": {"servicos": "{chat}: verdadeiro quando o servidor de modelos responde", "modo_jogo": None, "pc_w": None},
+               "nota": "Outros campos podem existir: ignore."}},
     {"metodo": "GET", "rota": "/api/modelos", "consulta": {"todos": "1 inclui os papéis fora do contrato"},
      "resposta": {"papeis": "[{papel, uso, rota, modelo, servindo, apelido_em_dia}]",
                   "modelo": "{id, nome, parametros, quantizacao, formato, bytes, licenca, contexto, ferramentas, imagem, dimensao, vram_mb, medido_em, estado, carregado}",
@@ -129,13 +168,23 @@ ROTAS = [
                   "carregado": "verdadeiro só com estado loaded",
                   "em_teste": "[modelo]: candidatos baixados, fora dos papéis, que o servidor de modelos serve pelo id",
                   "servindo": "o id que responde pelo nome do papel agora; nulo com o chat desligado",
-                  "apelido_em_dia": "falso depois de uma troca de modelo, até o chat reiniciar: nesse intervalo use modelo.id"}},
+                  "apelido_em_dia": "falso depois de uma troca de modelo, até o chat reiniciar: nesse intervalo use modelo.id"},
+     "bolso": {"consulta": None}},
+    {"metodo": "GET", "rota": "/api/lista", "resposta": {
+        "formato": "1", "gerado_em": "data",
+        "regras": "{cortes: por papel, o mínimo para um modelo ser indicado; empate: como desempatar}",
+        "papeis": "a lista única de papéis, com o que cada um quer dizer", "maquinas": "as máquinas em que houve medida",
+        "modelos": "[{id, nome, papeis, em_uso, licenca{nome, spdx, pode_vender, pode_embutir, texto}, fabricante, arquivos[{uso, repositorio, revisao, caminho, bytes, sha256, oficial}], capacidades, uso, medidas[{jeito, variante, maquina, motor, data, grau, velocidade_e_teto, provas}], situacao, grau}]"},
+     "nota": "A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. Cada campo está explicado em docs\\LISTA-UNICA.md e o esquema, em dev\\conformidade\\lista-unica.schema.json.",
+     "bolso": {"nota": "A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. O esquema acompanha a suíte de conformidade (lista-unica.schema.json)."}},
     {"metodo": "GET", "rota": "/api/fichas", "resposta": {
         "modelos": "[{id, nome, tipo, papeis, licenca, redistribuir, origem, repositorio, revisao, bytes, arquivos[{caminho, bytes, sha256, url}], medidas}]",
-        "maquina": "onde as medidas foram feitas", "motor": "versão do llama.cpp das medidas"}},
+        "maquina": "onde as medidas foram feitas", "motor": "versão do llama.cpp das medidas"},
+     "nota": "Formato antigo, mantido até o Estúdio passar a ler /api/lista. Não vai no contrato de bolso.", "bolso": False},
     {"metodo": "POST", "rota": "/api/ligar", "corpo": {"servico": "chat, biblioteca, conselho ou comfyui", "quem": "opcional: quem pede"},
      "resposta": {"ok": "verdadeiro ou falso", "texto": "ligando, ja esta ligando ou ja estava ligado"},
-     "nota": "chat liga só o servidor de modelos (agente, visão e embeddings). Nenhum modelo carrega antes do primeiro pedido. Acompanhe por /api/estado."},
+     "nota": "chat liga só o servidor de modelos (agente, visão e embeddings). Nenhum modelo carrega antes do primeiro pedido. Acompanhe por /api/estado.",
+     "bolso": {"corpo": {"servico": "chat"}}},
     {"metodo": "POST", "rota": "/api/desligar", "corpo": {"servico": "o mesmo de /api/ligar", "quem": "o mesmo nome usado em /api/ligar", "forcar": "opcional"},
      "resposta": {"ok": "verdadeiro ou falso", "texto": "o que foi fechado"}, "erros": ["NAO_E_SEU", "CAMPO_INVALIDO"]},
     {"metodo": "POST", "rota": "/api/descarregar", "corpo": {"modelo": "id do modelo ou nome do papel"}, "resposta": {"ok": True, "texto": "..."}},
@@ -148,7 +197,8 @@ ROTAS = [
      "nota": "Texto fixo de cerca de 600 tokens e 128 gerados. Leva de 3 a 30 s. Em papel de embeddings devolve dimensao, trechos_s e wh_do_lote (32 trechos)."},
     {"metodo": "GET", "rota": "/api/gpu", "resposta": {
         "placa": "falso se não deu para ler a placa", "total_mb": "", "usada_mb": "", "livre_mb": "", "reservado_mb": "",
-        "disponivel_mb": "total - 512 - o maior entre usada e reservado", "modo_jogo": "", "reservas": "como em /api/estado"}},
+        "disponivel_mb": "total - 512 - o maior entre usada e reservado", "modo_jogo": "", "reservas": "como em /api/estado"},
+     "bolso": {"resposta": {"modo_jogo": None}}},
     {"metodo": "POST", "rota": "/api/gpu/reservar",
      "corpo": {"quem": "texto, até 60 caracteres", "vram_mb": "inteiro maior que zero", "prioridade": "inteiro de 0 a 10; padrão 5",
                "descarregar": "falso = só se couber, sem tirar nada da memória; padrão verdadeiro", "motivo": "texto, até 200 caracteres",
@@ -156,7 +206,8 @@ ROTAS = [
      "resposta": {"ok": True, "token": "guarde para renovar e liberar", "expira_em": "data e hora com fuso", "descarregados": "ids tirados da memória"},
      "recusa": {"ok": False, "codigo": "SEM_VRAM, OCUPADO ou MODO_JOGO", "texto": "", "disponivel_mb": "", "reservas": "",
                 "descarregados": "", "tente_em_s": "segundos até a reserva da frente vencer; nulo quando não depende de reserva"},
-     "erros": ["CAMPO_INVALIDO", "SEM_VRAM", "OCUPADO", "MODO_JOGO"]},
+     "erros": ["CAMPO_INVALIDO", "SEM_VRAM", "OCUPADO", "MODO_JOGO"],
+     "bolso": {"recusa": {"codigo": "SEM_VRAM ou OCUPADO"}}},
     {"metodo": "POST", "rota": "/api/gpu/renovar", "corpo": {"token": "", "segundos": "opcional"}, "resposta": {"ok": True, "expira_em": ""},
      "erros": ["NAO_ENCONTRADO"]},
     {"metodo": "POST", "rota": "/api/gpu/liberar", "corpo": {"token": ""}, "resposta": {"ok": True}, "erros": ["NAO_ENCONTRADO"]},
@@ -175,6 +226,55 @@ MODELOS_8080 = {
 }
 
 ROTA_DO_PAPEL = {"embeddings": "/v1/embeddings"}
+
+# O que o contrato de bolso deixa de fora, em palavras: vai no fim dos dois documentos.
+SO_NO_LABORATORIO = [
+    "O modo jogo: o campo modo_jogo, o erro MODO_JOGO e a regra de não usar a placa com ele ligado.",
+    "Os serviços biblioteca, conselho e comfyui em /api/ligar, /api/desligar e /api/estado. O contrato de bolso só tem chat.",
+    "O consumo estimado do computador (pc_w) e os campos do painel em /api/estado.",
+    "A rota /api/fichas, no formato antigo. O contrato de bolso usa /api/lista.",
+    "As portas fixas 8070 e 8080. No contrato de bolso os endereços vêm de enderecos.",
+    "A consulta todos=1 de /api/modelos, que mostra os papéis de fora do contrato.",
+]
+
+
+def regras(perfil: str = "laboratorio") -> list[str]:
+    fora = "lab" if perfil == "bolso" else "bolso"
+    return [texto for quem, texto in _REGRAS if quem != fora]
+
+
+REGRAS = regras()
+
+
+def erros(perfil: str = "laboratorio") -> list[dict]:
+    return [{k: v for k, v in e.items() if k != "so"} for e in ERROS if not (perfil == "bolso" and e.get("so") == "lab")]
+
+
+def rotas(perfil: str = "laboratorio") -> list[dict]:
+    so_lab = {e["codigo"] for e in ERROS if e.get("so") == "lab"}
+    saida = []
+    for r in ROTAS:
+        rota = {k: v for k, v in r.items() if k != "bolso"}
+        if perfil == "bolso":
+            ajuste = r.get("bolso")
+            if ajuste is False:
+                continue
+            for parte, novo in (ajuste or {}).items():
+                if novo is None:
+                    rota.pop(parte, None)
+                elif isinstance(novo, dict) and isinstance(rota.get(parte), dict):
+                    rota[parte] = {k: v for k, v in (rota[parte] | novo).items() if v is not None}
+                else:
+                    rota[parte] = novo
+            if rota.get("erros"):
+                rota["erros"] = [e for e in rota["erros"] if e not in so_lab]
+        saida.append(rota)
+    return saida
+
+
+def prioridades(perfil: str = "laboratorio") -> list[dict]:
+    return [{k: (p.get("efeito_bolso") or v if k == "efeito" and perfil == "bolso" else v) for k, v in p.items() if k != "efeito_bolso"}
+            for p in PRIORIDADES]
 
 
 def papeis_do_contrato(todos: bool = False) -> list[dict]:
@@ -204,21 +304,41 @@ def mudancas(limite: int = 12) -> list[dict]:
     return lista[:limite]
 
 
-def documento() -> dict:
+def documento(perfil: str = "laboratorio") -> dict:
+    bolso = perfil == "bolso"
     cat = papeis.catalogo()
-    return {
-        "contrato": VERSAO, "papeis_rev": papeis_rev(),
-        "o_que_e": "Ponte de IA local: uma central que liga os serviços e divide a placa de vídeo, e um servidor de modelos no formato OpenAI.",
+    modelos = dict(MODELOS_8080)
+    if bolso:
+        modelos["endereco"] = "o de enderecos.modelos"
+    d = {
+        "contrato": VERSAO, "perfil": "bolso" if bolso else "laboratorio", "papeis_rev": papeis_rev(),
+        "o_que_e": ("O contrato do Cofre reduzido ao que o produto leva: uma central que divide a placa de vídeo e um servidor de "
+                    "modelos no formato OpenAI, sem nada que seja só de uma máquina." if bolso else
+                    "Ponte de IA local: uma central que liga os serviços e divide a placa de vídeo, e um servidor de modelos no formato OpenAI."),
         "enderecos": {"central": "http://127.0.0.1:8070", "modelos": MODELOS_8080["endereco"]},
-        "regras": REGRAS,
+        "autenticacao": dict(AUTENTICACAO),
+        "regras": regras(perfil),
         "papeis": [{"papel": p["id"], "uso": p.get("uso") or "",
                     "rota": ROTA_DO_PAPEL.get((cat.get(str(p.get("modelo"))) or {}).get("tipo"), "/v1/chat/completions")}
                    for p in papeis_do_contrato()],
-        "modelos": MODELOS_8080, "rotas": ROTAS, "erros": ERROS,
-        "prioridades": PRIORIDADES, "nota_prioridade": NOTA_PRIORIDADE,
+        "modelos": modelos, "rotas": rotas(perfil), "erros": erros(perfil),
+        "prioridades": prioridades(perfil), "nota_prioridade": NOTA_PRIORIDADE,
         "mudancas": mudancas(),
         "versao_como_usar": "Confira contrato a cada uso. Se for mais novo que o último que você testou, leia contrato_mudancas: quebra verdadeiro pede ajuste.",
     }
+    if not bolso:
+        d["so_no_laboratorio"] = list(SO_NO_LABORATORIO)
+    return d
+
+
+def especificacao() -> dict:
+    """O contrato de bolso como especificacao: o que a suite de conformidade confere em qualquer implementacao. Fica
+    de fora o que muda de uma instalacao para outra (enderecos, mudancas, o modelo de cada papel)."""
+    d = documento("bolso")
+    return {"minimo": VERSAO, "perfil": "bolso", "o_que_e": d["o_que_e"], "autenticacao_aceita": ["chave", "opcional"],
+            "regras": d["regras"], "papeis": [{"papel": p["papel"], "rota": p["rota"]} for p in d["papeis"]],
+            "modelos": d["modelos"], "rotas": d["rotas"], "erros": d["erros"],
+            "prioridades": d["prioridades"], "nota_prioridade": d["nota_prioridade"]}
 
 
 def _campos(titulo: str, d) -> list[str]:
@@ -231,21 +351,41 @@ def _campos(titulo: str, d) -> list[str]:
     return saida + [""]
 
 
-def markdown() -> str:
-    d = documento()
-    s = [f"# Contrato do Cofre, versão {d['contrato']}", "",
-         "Gerado por `dev\\ferramentas\\contrato.py --md`. Não edite à mão: mude o `contrato.py` e gere de novo. "
-         "A Central serve o mesmo conteúdo em `GET /api/contrato`.", "",
-         d["o_que_e"], "",
-         f"- Central: `{d['enderecos']['central']}`", f"- Modelos: `{d['enderecos']['modelos']}`", "",
-         "## Regras", ""]
+_PEDE = {"chave": "pede a chave em todo pedido", "opcional": "não pede a chave, mas confere a que vier: a errada recebe 401"}
+
+
+def markdown(perfil: str = "laboratorio") -> str:
+    bolso = perfil == "bolso"
+    d = documento(perfil)
+    if bolso:
+        s = [f"# Contrato de bolso do Cofre, versão {d['contrato']}", "",
+             "Gerado por `dev\\ferramentas\\contrato.py --gravar`. Não edite à mão: mude o `contrato.py` e gere de novo.", "",
+             d["o_que_e"], "",
+             "É o mesmo contrato de `docs\\CONTRATO.md`, sem o que só existe no laboratório (a lista está no fim). Uma implementação "
+             "qualquer, seja o produto ou o Cofre de bolso que o Estúdio leva, prova que o segue passando na suíte de conformidade: "
+             "`dev\\conformidade\\conformidade.py`.", "",
+             "## Endereços e chave", "",
+             "- Os dois endereços, o da central e o do servidor de modelos, vêm no campo `enderecos` de `GET /api/contrato`. "
+             "Podem ser portas diferentes ou a mesma.",
+             "- O campo `autenticacao` diz quem pede chave: `chave` (sem ela, 401) ou `opcional` (sem ela o pedido passa, mas a "
+             "chave errada é recusada). Quem usa manda a chave sempre.", "",
+             "## Regras", ""]
+    else:
+        s = [f"# Contrato do Cofre, versão {d['contrato']}", "",
+             "Gerado por `dev\\ferramentas\\contrato.py --gravar`. Não edite à mão: mude o `contrato.py` e gere de novo. "
+             "A Central serve o mesmo conteúdo em `GET /api/contrato`.", "",
+             d["o_que_e"], "",
+             f"- Central: `{d['enderecos']['central']}` ({_PEDE[d['autenticacao']['central']]})",
+             f"- Modelos: `{d['enderecos']['modelos']}` ({_PEDE[d['autenticacao']['modelos']]})", "",
+             "O contrato reduzido ao que o produto leva está em `docs\\CONTRATO-DE-BOLSO.md`.", "",
+             "## Regras", ""]
     s += [f"- {r}" for r in d["regras"]]
-    s += ["", "## Papéis", "", "| Papel | Rota na porta 8080 | Uso |", "| --- | --- | --- |"]
+    s += ["", "## Papéis", "", "| Papel | Rota no servidor de modelos | Uso |", "| --- | --- | --- |"]
     s += [f"| `{p['papel']}` | `{p['rota']}` | {p['uso']} |" for p in d["papeis"]]
     s += ["", "O modelo de cada papel, com contexto, ferramentas, imagem e memória, está em `GET /api/modelos`.", "",
-          "## Servidor de modelos (porta 8080)", ""]
+          "## Servidor de modelos" + ("" if bolso else " (porta 8080)"), ""]
     s += [f"- **{k}:** {v}" for k, v in d["modelos"].items()]
-    s += ["", "## Rotas da Central (porta 8070)", ""]
+    s += ["", "## Rotas da central" + ("" if bolso else " (porta 8070)"), ""]
     for r in d["rotas"]:
         s += [f"### {r['metodo']} {r['rota']}", ""]
         s += _campos("Consulta", r.get("consulta"))
@@ -261,10 +401,26 @@ def markdown() -> str:
     s += [f"| {e['status']} | `{e['codigo']}` | {e['quando']} |" for e in d["erros"]]
     s += ["", "## Prioridade da reserva", "", "| Prioridade | Nome | O que faz | Para quê |", "| --- | --- | --- | --- |"]
     s += [f"| {p['de']} a {p['ate']} | {p['nome']} | {p['efeito']} | {p['uso']} |" for p in d["prioridades"]]
-    s += ["", d["nota_prioridade"], "", "## Versão", "", d["versao_como_usar"], "",
-          "| Data | Versão | Quebra | Mudança |", "| --- | --- | --- | --- |"]
-    s += [f"| {m['data']} | {m['versao']} | {'sim' if m['quebra'] else 'não'} | {m['texto']} |" for m in MUDANCAS]
+    s += ["", d["nota_prioridade"], "", "## Versão", "", d["versao_como_usar"], ""]
+    if bolso:
+        s += ["A história das mudanças está em `docs\\CONTRATO.md`.", "", "## O que ficou de fora", "",
+              "Existe no laboratório e não vai no contrato de bolso:", ""]
+        s += [f"- {x}" for x in SO_NO_LABORATORIO]
+    else:
+        s += ["| Data | Versão | Quebra | Mudança |", "| --- | --- | --- | --- |"]
+        s += [f"| {m['data']} | {m['versao']} | {'sim' if m['quebra'] else 'não'} | {m['texto']} |" for m in MUDANCAS]
+        s += ["", "## Só no laboratório", "", "O contrato de bolso (`docs\\CONTRATO-DE-BOLSO.md`) deixa de fora:", ""]
+        s += [f"- {x}" for x in SO_NO_LABORATORIO]
     return "\n".join(s) + "\n"
+
+
+def gravar() -> list[str]:
+    """Regrava os dois documentos e a especificacao que a suite de conformidade le."""
+    for perfil, arquivo in ARQUIVOS.items():
+        arquivo.write_bytes(markdown(perfil).replace("\n", "\r\n").encode("utf-8"))
+    ESPECIFICACAO.parent.mkdir(parents=True, exist_ok=True)
+    ESPECIFICACAO.write_bytes((json.dumps(especificacao(), ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+    return [str(a.relative_to(RAIZ)) for a in (*ARQUIVOS.values(), ESPECIFICACAO)]
 
 
 if __name__ == "__main__":
@@ -272,4 +428,12 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding="utf-8")
     except AttributeError:
         pass
-    print(markdown() if "--md" in sys.argv else json.dumps(documento(), ensure_ascii=False, indent=1), end="")
+    perfil_pedido = "bolso" if "--bolso" in sys.argv else "laboratorio"
+    if "--gravar" in sys.argv:
+        print("\n".join(gravar()))
+    elif "--md" in sys.argv:
+        print(markdown(perfil_pedido), end="")
+    elif "--especificacao" in sys.argv:
+        print(json.dumps(especificacao(), ensure_ascii=False, indent=1))
+    else:
+        print(json.dumps(documento(perfil_pedido), ensure_ascii=False, indent=1), end="")

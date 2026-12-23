@@ -1,30 +1,34 @@
-# Contrato do Cofre, versão 2026.12.4
+# Contrato do Cofre, versão 2026.12.5
 
-Gerado por `dev\ferramentas\contrato.py --md`. Não edite à mão: mude o `contrato.py` e gere de novo. A Central serve o mesmo conteúdo em `GET /api/contrato`.
+Gerado por `dev\ferramentas\contrato.py --gravar`. Não edite à mão: mude o `contrato.py` e gere de novo. A Central serve o mesmo conteúdo em `GET /api/contrato`.
 
 Ponte de IA local: uma central que liga os serviços e divide a placa de vídeo, e um servidor de modelos no formato OpenAI.
 
-- Central: `http://127.0.0.1:8070`
-- Modelos: `http://127.0.0.1:8080/v1`
+- Central: `http://127.0.0.1:8070` (não pede a chave, mas confere a que vier: a errada recebe 401)
+- Modelos: `http://127.0.0.1:8080/v1` (pede a chave em todo pedido)
+
+O contrato reduzido ao que o produto leva está em `docs\CONTRATO-DE-BOLSO.md`.
 
 ## Regras
 
-- Tudo escuta só em 127.0.0.1. Chame a Central pelo seu programa, não pela página do navegador: pedido com Origin de outro endereço recebe 403.
+- Tudo escuta só em 127.0.0.1. Chame a central pelo seu programa, não pela página do navegador: pedido com Origin de outro endereço recebe 403.
 - Todo POST leva Content-Type: application/json.
 - Decida pelo status HTTP e pelo campo codigo. O texto de erro pode mudar.
-- A porta 8080 (modelos) pede a chave no cabeçalho Authorization: Bearer. A Central (8070) não pede chave.
-- No campo model da porta 8080, use o nome do papel. O modelo por trás pode mudar; o nome do papel não.
+- A porta 8080 (modelos) pede a chave no cabeçalho Authorization: Bearer. A Central (8070) não pede: sem o cabeçalho o pedido passa, mas uma chave errada recebe 401 SEM_CHAVE. Mande a chave também à Central: o produto vai pedir em toda rota.
+- No campo model do servidor de modelos, use o nome do papel. O modelo por trás pode mudar; o nome do papel não.
 - Com modo_jogo verdadeiro, não ligue nada e não use a placa de vídeo.
 - Desligue ou descarregue só o que você ligou ou carregou.
 - A reserva da placa é um acordo entre programas: o servidor de modelos não a consulta. Numa reserva para trabalho fora do servidor de modelos (render, transcrição), não chame o modelo enquanto ela durar.
-- Rodada longa com um modelo (testes, medidas, uma sessão do agente que não pode parar no meio): reserve o tamanho dele (vram_mb das fichas) antes de carregá-lo, diga o motivo, renove enquanto durar e libere no fim. Os outros programas esperam pelo tente_em_s.
+- Rodada longa com um modelo (testes, medidas, uma sessão do agente que não pode parar no meio): reserve o tamanho dele (vram_mb, em /api/modelos) antes de carregá-lo, diga o motivo, renove enquanto durar e libere no fim. Os outros programas esperam pelo tente_em_s.
 - Sem reserva, um modelo parado pode sair da memória a pedido de outro programa. Ele volta sozinho no pedido seguinte; só o tempo de carga se perde.
 - Antes de um pedido que vai carregar modelo (carregado falso em /api/modelos), olhe /api/gpu: havendo reserva de outro programa e o modelo não cabendo em disponivel_mb, espere a reserva vencer.
 - Modelos em teste (em_teste em /api/modelos) são pedidos pelo id, um por vez, e descarregados no fim com /api/descarregar. Eles saem da lista sem aviso de quebra.
+- Ignore os campos que você não conhece: uma instalação pode mandar mais do que o contrato pede.
+- Trate um 409 com código que você não conhece como recusa: não repita antes de tente_em_s, ou de 30 segundos quando ele não vier.
 
 ## Papéis
 
-| Papel | Rota na porta 8080 | Uso |
+| Papel | Rota no servidor de modelos | Uso |
 | --- | --- | --- |
 | `studio-agente` | `/v1/chat/completions` | O modelo que o editor de vídeo Studio usa para conversar e chamar ferramentas (tool calling). |
 | `studio-visao` | `/v1/chat/completions` | O modelo que o Studio usa para descrever quadros e imagens do vídeo (precisa entender imagem). |
@@ -44,7 +48,7 @@ O modelo de cada papel, com contexto, ferramentas, imagem e memória, está em `
 - **descarga:** Modelo parado sai da memória em 15 minutos e volta no pedido seguinte: use tempo limite de 60 s ou mais.
 - **ordem:** Para ter o agente e os embeddings juntos na memória, chame os embeddings primeiro.
 
-## Rotas da Central (porta 8070)
+## Rotas da central (porta 8070)
 
 ### GET /health
 
@@ -54,6 +58,10 @@ Resposta:
 - `contrato`: versão do contrato
 
 ### GET /api/contrato
+
+Consulta:
+
+- `perfil`: bolso devolve o contrato reduzido ao que o produto leva
 
 Resposta: este documento, em JSON
 
@@ -92,6 +100,19 @@ Resposta:
 - `servindo`: o id que responde pelo nome do papel agora; nulo com o chat desligado
 - `apelido_em_dia`: falso depois de uma troca de modelo, até o chat reiniciar: nesse intervalo use modelo.id
 
+### GET /api/lista
+
+Resposta:
+
+- `formato`: 1
+- `gerado_em`: data
+- `regras`: {cortes: por papel, o mínimo para um modelo ser indicado; empate: como desempatar}
+- `papeis`: a lista única de papéis, com o que cada um quer dizer
+- `maquinas`: as máquinas em que houve medida
+- `modelos`: [{id, nome, papeis, em_uso, licenca{nome, spdx, pode_vender, pode_embutir, texto}, fabricante, arquivos[{uso, repositorio, revisao, caminho, bytes, sha256, oficial}], capacidades, uso, medidas[{jeito, variante, maquina, motor, data, grau, velocidade_e_teto, provas}], situacao, grau}]
+
+A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. Cada campo está explicado em docs\LISTA-UNICA.md e o esquema, em dev\conformidade\lista-unica.schema.json.
+
 ### GET /api/fichas
 
 Resposta:
@@ -99,6 +120,8 @@ Resposta:
 - `modelos`: [{id, nome, tipo, papeis, licenca, redistribuir, origem, repositorio, revisao, bytes, arquivos[{caminho, bytes, sha256, url}], medidas}]
 - `maquina`: onde as medidas foram feitas
 - `motor`: versão do llama.cpp das medidas
+
+Formato antigo, mantido até o Estúdio passar a ler /api/lista. Não vai no contrato de bolso.
 
 ### POST /api/ligar
 
@@ -240,6 +263,7 @@ Todo erro vem como `{"erro": "frase", "codigo": "CODIGO"}`.
 | --- | --- | --- |
 | 400 | `JSON_INVALIDO` | O corpo não é JSON. |
 | 400 | `CAMPO_INVALIDO` | Falta um campo obrigatório ou o valor tem o tipo errado. O campo erro diz qual. |
+| 401 | `SEM_CHAVE` | Falta a chave, ou ela não vale. No servidor de modelos o corpo vem no formato OpenAI (error.message), sem codigo. |
 | 403 | `ORIGEM` | Pedido vindo de outro site, ou POST sem Content-Type: application/json. |
 | 404 | `ROTA` | A rota não existe. |
 | 404 | `NAO_ENCONTRADO` | Token de reserva vencido ou liberado; papel ou modelo desconhecido. |
@@ -249,7 +273,7 @@ Todo erro vem como `{"erro": "frase", "codigo": "CODIGO"}`.
 | 409 | `SERVICO_DESLIGADO` | O serviço que a rota usa não está ligado. |
 | 409 | `NAO_SERVIDO` | O modelo está baixado, mas o servidor de modelos não o serve: está fora dos papéis e sem a marca de teste. |
 | 409 | `NAO_E_SEU` | Desligar um serviço que outro ligou, sem forcar. |
-| 500 | `INTERNO` | Defeito da Central. O pedido estava certo. |
+| 500 | `INTERNO` | Defeito da central. O pedido estava certo. |
 
 ## Prioridade da reserva
 
@@ -267,6 +291,11 @@ Confira contrato a cada uso. Se for mais novo que o último que você testou, le
 
 | Data | Versão | Quebra | Mudança |
 | --- | --- | --- | --- |
+| 2026-12-23 | 2026.12.5 | não | Rota nova: GET /api/lista, a lista única de modelos (formato 1), com os cortes da regra de recomendação. /api/fichas continua igual até o Estúdio trocar. |
+| 2026-12-23 | 2026.12.5 | não | Contrato de bolso: GET /api/contrato?perfil=bolso devolve o contrato reduzido ao que o produto leva. O documento ganhou os campos perfil e autenticacao. |
+| 2026-12-23 | 2026.12.5 | não | A Central confere a chave quando ela vem: sem o cabeçalho Authorization o pedido passa como antes; com uma chave errada, recebe 401 SEM_CHAVE. Mande a chave também à Central: o produto vai pedir. |
+| 2026-12-23 | 2026.12.5 | não | Duas regras novas para quem usa: ignore os campos que não conhece, e trate um 409 de código desconhecido como recusa. |
+| 2026-12-23 | 2026.12.5 | não | Corrigido: um POST recusado (403 ou 401) às vezes chegava como conexão cortada, porque a Central respondia antes de ler o corpo. Agora o erro sempre chega. Corpo acima de 1 MB recebe 400 CAMPO_INVALIDO. |
 | 2026-12-23 | 2026.12.4 | não | Documentado o limite de raciocínio por pedido na porta 8080: reasoning_budget_tokens. Evita o raciocínio que gasta o max_tokens e volta sem resposta. |
 | 2026-12-23 | 2026.12.3 | não | Reserva com prioridade 3 a 7: também conta como em uso o modelo que atendeu um pedido nos últimos 2 segundos (agente no meio de uma tarefa). A resposta é 409 OCUPADO. |
 | 2026-12-23 | 2026.12.3 | não | Reserva: quando é preciso tirar um modelo da memória, sai o menor que resolve. O agente fica, se tirar a busca basta. |
@@ -285,3 +314,14 @@ Confira contrato a cada uso. Se for mais novo que o último que você testou, le
 | 2026-12-23 | 2026.12.1 | não | O ComfyUI só reserva a placa enquanto tem trabalho na fila; parado, não segura mais 8 GB. |
 | 2026-12-23 | 2026.12.1 | não | Rotas novas: /api/modelos, /api/fichas, /api/medir, /api/desligar e /api/contrato. |
 | 2026-12-23 | 2026.12.1 | não | Chave só do Estúdio, separada da principal, que pode ser trocada sem afetar o resto. |
+
+## Só no laboratório
+
+O contrato de bolso (`docs\CONTRATO-DE-BOLSO.md`) deixa de fora:
+
+- O modo jogo: o campo modo_jogo, o erro MODO_JOGO e a regra de não usar a placa com ele ligado.
+- Os serviços biblioteca, conselho e comfyui em /api/ligar, /api/desligar e /api/estado. O contrato de bolso só tem chat.
+- O consumo estimado do computador (pc_w) e os campos do painel em /api/estado.
+- A rota /api/fichas, no formato antigo. O contrato de bolso usa /api/lista.
+- As portas fixas 8070 e 8080. No contrato de bolso os endereços vêm de enderecos.
+- A consulta todos=1 de /api/modelos, que mostra os papéis de fora do contrato.
