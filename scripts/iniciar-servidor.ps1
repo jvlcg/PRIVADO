@@ -53,7 +53,8 @@ $incluidos = @()
 $escondidos = @()
 # Modelos maiores que RAM + VRAM leriam do disco a cada palavra e travariam o PC: ficam de fora por padrao.
 $memoriaGB = [math]::Round(((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB) + 12)
-# Entram os modelos a baixar e os de algum papel (um modelo so em observacao vira titular ao ser trocado); os
+# Entram os modelos a baixar, os de algum papel (um modelo so em observacao vira titular ao ser trocado) e os
+# candidatos em teste ("teste": true no catalogo: baixados para medir, pedidos pelo id, fora dos papeis); os
 # aposentados (trocados e guardados para apagar) ficam de fora.
 $dosPapeis = Modelos-DosPapeis
 # O nome de cada papel vale como "model" na API (apelido): outros programas pedem "studio-agente" e o servidor
@@ -63,7 +64,7 @@ foreach ($p in @(Ler-Papeis | Where-Object { $_.motor -eq 'llama.cpp' -and $_.mo
     $apelidos[[string]$p.modelo] = @($apelidos[[string]$p.modelo]) + @([string]$p.id) | Where-Object { $_ }
 }
 $aposentados = @($estado.aposentados)
-foreach ($m in @($cat.modelos | Where-Object { ($_.status -eq 'baixar' -or $dosPapeis -contains $_.id) -and $_.motor -eq 'llama.cpp' })) {
+foreach ($m in @($cat.modelos | Where-Object { ($_.status -eq 'baixar' -or $dosPapeis -contains $_.id -or $_.teste -eq $true) -and $_.motor -eq 'llama.cpp' })) {
     if (-not ($estado.modelos.Contains($m.id) -and $estado.modelos[$m.id].completo) -or $aposentados -contains $m.id) { continue }
     if (-not $IncluirGigantes -and [double]$m.tamanho_gb -gt ($memoriaGB - 8)) { $escondidos += $m.id; continue }
     $arqs = @($m.arquivos | ForEach-Object { Caminho-Destino $m $_ })

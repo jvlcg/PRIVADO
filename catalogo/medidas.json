@@ -24,6 +24,7 @@
     "acertos": 9,
     "total": 12,
     "mrr": 0.875,
+    "dimensao": 1024,
     "quando": "2026-12-23"
    },
    "processador": {
@@ -37,6 +38,37 @@
     "wh_do_lote": 0.2711,
     "ram_pico_mb": 1649,
     "quando": "2026-12-23"
+   },
+   "motores": {
+    "cpu-b11901": {
+     "carga_s": 1.2,
+     "dimensao": 1024,
+     "trechos_s": 6,
+     "tokens_do_lote": 3648,
+     "vram_mb": 0,
+     "segundos": 4.94,
+     "watts": 201,
+     "wh_do_lote": 0.2757,
+     "ram_pico_mb": 1449,
+     "modo": "processador",
+     "dispositivo": null,
+     "quando": "2026-12-23"
+    }
+   },
+   "proprio": {
+    "padrao": {
+     "carga_s": 1.5,
+     "dimensao": 1024,
+     "trechos_s": 212,
+     "tokens_do_lote": 3648,
+     "vram_mb": 1713,
+     "segundos": 0.15,
+     "watts": 137,
+     "wh_do_lote": 0.0057,
+     "ram_pico_mb": 1060,
+     "mtp": false,
+     "quando": "2026-12-23"
+    }
    }
   },
   "gemma-4-12b-qat": {
@@ -118,6 +150,107 @@
      "ram_pico_mb": 7535,
      "quando": "2026-12-23"
     }
+   },
+   "motores": {
+    "cpu-b11901": {
+     "carga_s": 9.2,
+     "lidos": 608,
+     "leitura_tok_s": 51.7,
+     "gerados": 128,
+     "geracao_tok_s": 7.3,
+     "vram_mb": 0,
+     "contexto": 8192,
+     "segundos": 29.3,
+     "watts": 216,
+     "wh_por_pergunta": 1.7578,
+     "ram_pico_mb": 14833,
+     "modo": "processador",
+     "dispositivo": null,
+     "quando": "2026-12-23"
+    },
+    "vulkan-b11901": {
+     "carga_s": 18.2,
+     "lidos": 608,
+     "leitura_tok_s": 31.3,
+     "gerados": 128,
+     "geracao_tok_s": 114.5,
+     "vram_mb": 8467,
+     "contexto": 32768,
+     "segundos": 20.61,
+     "watts": 126,
+     "wh_por_pergunta": 0.7214,
+     "provas": {
+      "instrucao": {
+       "acertos": 4,
+       "total": 5
+      },
+      "nao_inventar": {
+       "acertos": 5,
+       "total": 5
+      },
+      "ferramentas": {
+       "acertos": 4,
+       "total": 5,
+       "paralelo": true
+      },
+      "acertos": 13,
+      "total": 15,
+      "falhas": [
+       "instrucao:frase-curta",
+       "ferramentas:falta-o-texto"
+      ]
+     },
+     "imagem": {
+      "acertos": 2,
+      "total": 3,
+      "falhas": [
+       "cor-de-baixo"
+      ]
+     },
+     "ram_pico_mb": 8669,
+     "mtp": true,
+     "modo": "placa",
+     "dispositivo": "Vulkan0",
+     "quando": "2026-12-23"
+    }
+   },
+   "proprio": {
+    "padrao": {
+     "carga_s": 5.4,
+     "lidos": 608,
+     "leitura_tok_s": 2161.2,
+     "gerados": 128,
+     "geracao_tok_s": 126.9,
+     "vram_mb": 8515,
+     "contexto": 32768,
+     "segundos": 1.29,
+     "watts": 206,
+     "wh_por_pergunta": 0.0739,
+     "ram_pico_mb": 8756,
+     "mtp": true,
+     "quando": "2026-12-23"
+    },
+    "sem-mtp": {
+     "carga_s": 3.7,
+     "lidos": 608,
+     "leitura_tok_s": 2208.3,
+     "gerados": 128,
+     "geracao_tok_s": 51.5,
+     "vram_mb": 8280,
+     "contexto": 32768,
+     "segundos": 2.75,
+     "watts": 249,
+     "wh_por_pergunta": 0.19,
+     "ram_pico_mb": 7123,
+     "mtp": false,
+     "quando": "2026-12-23"
+    }
+   },
+   "visao": {
+    "acertos": 3,
+    "total": 3,
+    "falhas": [],
+    "quando": "2026-12-23"
    }
   },
   "gemma-4-e4b": {
@@ -154,16 +287,16 @@
     "quando": "2026-12-23"
    },
    "processador": {
-    "carga_s": 2.9,
+    "carga_s": 6.2,
     "lidos": 608,
-    "leitura_tok_s": 144.8,
+    "leitura_tok_s": 159.4,
     "gerados": 128,
-    "geracao_tok_s": 17.6,
+    "geracao_tok_s": 16.8,
     "vram_mb": 0,
     "contexto": 8192,
-    "segundos": 11.48,
-    "watts": 204,
-    "wh_por_pergunta": 0.6505,
+    "segundos": 11.37,
+    "watts": 360,
+    "wh_por_pergunta": 1.1373,
     "ram_pico_mb": 5510,
     "quando": "2026-12-23"
    },
@@ -196,6 +329,47 @@
      "ram_pico_mb": 3415,
      "quando": "2026-12-23"
     }
+   },
+   "motores": {
+    "cpu-b11901": {
+     "carga_s": 5.4,
+     "lidos": 608,
+     "leitura_tok_s": 152.2,
+     "gerados": 128,
+     "geracao_tok_s": 18.2,
+     "vram_mb": 0,
+     "contexto": 8192,
+     "segundos": 10.99,
+     "watts": 201,
+     "wh_por_pergunta": 0.6136,
+     "ram_pico_mb": 5309,
+     "modo": "processador",
+     "dispositivo": null,
+     "quando": "2026-12-23"
+    }
+   },
+   "proprio": {
+    "padrao": {
+     "carga_s": 4.7,
+     "lidos": 608,
+     "leitura_tok_s": 2608.1,
+     "gerados": 128,
+     "geracao_tok_s": 100.5,
+     "vram_mb": 4609,
+     "contexto": 32768,
+     "segundos": 1.52,
+     "watts": 208,
+     "wh_por_pergunta": 0.0878,
+     "ram_pico_mb": 3710,
+     "mtp": false,
+     "quando": "2026-12-23"
+    }
+   },
+   "visao": {
+    "acertos": 3,
+    "total": 3,
+    "falhas": [],
+    "quando": "2026-12-23"
    }
   },
   "qwen3.5-0.8b": {
@@ -321,6 +495,366 @@
     "total": 15,
     "falhas": [],
     "quando": "2026-12-23"
+   }
+  },
+  "embeddinggemma-2": {
+   "proprio": {
+    "padrao": {
+     "carga_s": 3.0,
+     "dimensao": 768,
+     "trechos_s": 175,
+     "tokens_do_lote": 3264,
+     "vram_mb": 1017,
+     "segundos": 0.18,
+     "watts": 138,
+     "wh_do_lote": 0.007,
+     "ram_pico_mb": 1045,
+     "mtp": false,
+     "quando": "2026-12-23"
+    }
+   },
+   "busca": {
+    "acertos": 10,
+    "total": 12,
+    "mrr": 0.892,
+    "dimensao": 768,
+    "quando": "2026-12-23"
+   },
+   "busca_de_imagem": {
+    "acertos": 8,
+    "total": 8,
+    "mrr": 1.0,
+    "quando": "2026-12-23"
+   },
+   "processador": {
+    "carga_s": 1.3,
+    "dimensao": 768,
+    "trechos_s": 17,
+    "tokens_do_lote": 3264,
+    "vram_mb": 0,
+    "segundos": 1.83,
+    "watts": 207,
+    "wh_do_lote": 0.1054,
+    "ram_pico_mb": 524,
+    "quando": "2026-12-23"
+   }
+  },
+  "gemma-4-e2b": {
+   "proprio": {
+    "padrao": {
+     "carga_s": 6.1,
+     "lidos": 608,
+     "leitura_tok_s": 3567.4,
+     "gerados": 128,
+     "geracao_tok_s": 168.3,
+     "vram_mb": 2840,
+     "contexto": 32768,
+     "segundos": 0.93,
+     "watts": 170,
+     "wh_por_pergunta": 0.0439,
+     "ram_pico_mb": 2255,
+     "mtp": false,
+     "quando": "2026-12-23"
+    }
+   },
+   "qualidade": {
+    "instrucao": {
+     "acertos": 5,
+     "total": 5
+    },
+    "nao_inventar": {
+     "acertos": 5,
+     "total": 5
+    },
+    "ferramentas": {
+     "acertos": 5,
+     "total": 5,
+     "paralelo": true
+    },
+    "acertos": 15,
+    "total": 15,
+    "falhas": [],
+    "quando": "2026-12-23"
+   },
+   "visao": {
+    "acertos": 3,
+    "total": 3,
+    "falhas": [],
+    "quando": "2026-12-23"
+   },
+   "processador": {
+    "carga_s": 3.2,
+    "lidos": 608,
+    "leitura_tok_s": 316.5,
+    "gerados": 128,
+    "geracao_tok_s": 33.2,
+    "vram_mb": 0,
+    "contexto": 8192,
+    "segundos": 5.78,
+    "watts": 299,
+    "wh_por_pergunta": 0.4799,
+    "ram_pico_mb": 2905,
+    "quando": "2026-12-23"
+   },
+   "motores": {
+    "cpu-b11901": {
+     "carga_s": 3.9,
+     "lidos": 608,
+     "leitura_tok_s": 293.2,
+     "gerados": 128,
+     "geracao_tok_s": 32.8,
+     "vram_mb": 0,
+     "contexto": 8192,
+     "segundos": 6.0,
+     "watts": 212,
+     "wh_por_pergunta": 0.353,
+     "ram_pico_mb": 2689,
+     "modo": "processador",
+     "dispositivo": null,
+     "quando": "2026-12-23"
+    }
+   },
+   "limite_vram": {
+    "4096": {
+     "carga_s": 1.8,
+     "lidos": 608,
+     "leitura_tok_s": 4639.6,
+     "gerados": 128,
+     "geracao_tok_s": 195.5,
+     "vram_mb": 1767,
+     "contexto": 8192,
+     "segundos": 0.78,
+     "watts": 156,
+     "wh_por_pergunta": 0.034,
+     "ram_pico_mb": 2025,
+     "quando": "2026-12-23"
+    }
+   }
+  },
+  "nanbeige-4.3-3b": {
+   "processador": {
+    "carga_s": 4.7,
+    "lidos": 779,
+    "leitura_tok_s": 126.4,
+    "gerados": 128,
+    "geracao_tok_s": 11.1,
+    "vram_mb": 0,
+    "contexto": 8192,
+    "segundos": 17.64,
+    "watts": 216,
+    "wh_por_pergunta": 1.0585,
+    "ram_pico_mb": 5336,
+    "quando": "2026-12-23"
+   },
+   "proprio": {
+    "padrao": {
+     "carga_s": 3.5,
+     "lidos": 779,
+     "leitura_tok_s": 4277.3,
+     "gerados": 128,
+     "geracao_tok_s": 78.2,
+     "vram_mb": 4137,
+     "contexto": 16384,
+     "segundos": 1.84,
+     "watts": 239,
+     "wh_por_pergunta": 0.1222,
+     "ram_pico_mb": 3288,
+     "mtp": false,
+     "quando": "2026-12-23"
+    }
+   },
+   "qualidade": {
+    "instrucao": {
+     "acertos": 2,
+     "total": 5
+    },
+    "nao_inventar": {
+     "acertos": 4,
+     "total": 5
+    },
+    "ferramentas": {
+     "acertos": 5,
+     "total": 5,
+     "paralelo": true
+    },
+    "acertos": 11,
+    "total": 15,
+    "falhas": [
+     "instrucao:numero",
+     "instrucao:maiusculas",
+     "instrucao:frase-curta",
+     "nao_inventar:lente"
+    ],
+    "quando": "2026-12-23"
+   },
+   "limite_vram": {
+    "4096": {
+     "carga_s": 2.4,
+     "lidos": 779,
+     "leitura_tok_s": 2050.8,
+     "gerados": 128,
+     "geracao_tok_s": 14.7,
+     "vram_mb": 3397,
+     "contexto": 8192,
+     "segundos": 9.04,
+     "watts": 227,
+     "wh_por_pergunta": 0.5699,
+     "ram_pico_mb": 3311,
+     "quando": "2026-12-23"
+    }
+   }
+  },
+  "gemma-4-12b-qat-google": {
+   "processador": {
+    "carga_s": 9.5,
+    "lidos": 608,
+    "leitura_tok_s": 53.7,
+    "gerados": 128,
+    "geracao_tok_s": 7.1,
+    "vram_mb": 0,
+    "contexto": 8192,
+    "segundos": 29.36,
+    "watts": 217,
+    "wh_por_pergunta": 1.7699,
+    "ram_pico_mb": 14742,
+    "quando": "2026-12-23"
+   },
+   "proprio": {
+    "padrao": {
+     "carga_s": 4.3,
+     "lidos": 608,
+     "leitura_tok_s": 2121.4,
+     "gerados": 128,
+     "geracao_tok_s": 50.9,
+     "vram_mb": 8409,
+     "contexto": 32768,
+     "segundos": 2.82,
+     "watts": 249,
+     "wh_por_pergunta": 0.1948,
+     "ram_pico_mb": 8424,
+     "mtp": false,
+     "quando": "2026-12-23"
+    },
+    "mtp-de-gemma-4-12b-qat": {
+     "carga_s": 4.9,
+     "lidos": 608,
+     "leitura_tok_s": 1992.3,
+     "gerados": 128,
+     "geracao_tok_s": 106.9,
+     "vram_mb": 9073,
+     "contexto": 32768,
+     "segundos": 1.51,
+     "watts": 244,
+     "wh_por_pergunta": 0.1026,
+     "ram_pico_mb": 7998,
+     "mtp": true,
+     "quando": "2026-12-23"
+    }
+   },
+   "qualidade": {
+    "instrucao": {
+     "acertos": 4,
+     "total": 5
+    },
+    "nao_inventar": {
+     "acertos": 5,
+     "total": 5
+    },
+    "ferramentas": {
+     "acertos": 4,
+     "total": 5,
+     "paralelo": true
+    },
+    "acertos": 13,
+    "total": 15,
+    "falhas": [
+     "instrucao:frase-curta",
+     "ferramentas:falta-o-texto"
+    ],
+    "quando": "2026-12-23"
+   },
+   "visao": {
+    "acertos": 3,
+    "total": 3,
+    "falhas": [],
+    "quando": "2026-12-23"
+   },
+   "limite_vram": {
+    "6144": {
+     "carga_s": 5.2,
+     "lidos": 608,
+     "leitura_tok_s": 794.1,
+     "gerados": 128,
+     "geracao_tok_s": 14.1,
+     "vram_mb": 5220,
+     "contexto": 8192,
+     "segundos": 9.79,
+     "watts": 228,
+     "wh_por_pergunta": 0.6199,
+     "ram_pico_mb": 8136,
+     "quando": "2026-12-23"
+    },
+    "8192": {
+     "carga_s": 4.8,
+     "lidos": 608,
+     "leitura_tok_s": 1314.8,
+     "gerados": 128,
+     "geracao_tok_s": 28.5,
+     "vram_mb": 7471,
+     "contexto": 8192,
+     "segundos": 4.95,
+     "watts": 293,
+     "wh_por_pergunta": 0.4029,
+     "ram_pico_mb": 7675,
+     "quando": "2026-12-23"
+    }
+   },
+   "motores": {
+    "vulkan-b11901": {
+     "carga_s": 5.1,
+     "lidos": 608,
+     "leitura_tok_s": 1581.6,
+     "gerados": 128,
+     "geracao_tok_s": 53.2,
+     "vram_mb": 8210,
+     "contexto": 32768,
+     "segundos": 2.78,
+     "watts": 257,
+     "wh_por_pergunta": 0.1987,
+     "provas": {
+      "instrucao": {
+       "acertos": 4,
+       "total": 5
+      },
+      "nao_inventar": {
+       "acertos": 5,
+       "total": 5
+      },
+      "ferramentas": {
+       "acertos": 4,
+       "total": 5,
+       "paralelo": true
+      },
+      "acertos": 13,
+      "total": 15,
+      "falhas": [
+       "instrucao:frase-curta",
+       "ferramentas:falta-o-texto"
+      ]
+     },
+     "imagem": {
+      "acertos": 2,
+      "total": 3,
+      "falhas": [
+       "cor-de-baixo"
+      ]
+     },
+     "ram_pico_mb": 8118,
+     "mtp": false,
+     "modo": "placa",
+     "dispositivo": "Vulkan0",
+     "quando": "2026-12-23"
+    }
    }
   }
  }

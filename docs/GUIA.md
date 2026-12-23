@@ -478,7 +478,15 @@ O que outro programa pode esperar do cofre está num contrato com número de ver
 
 **Para a recomendação de modelos:** `GET /api/modelos` (o modelo de cada papel, com contexto, ferramentas, imagem e memória de vídeo), `GET /api/fichas` (licença, origem, SHA-256, tamanho e medidas de cada modelo baixado) e `POST /api/medir {"papel"}` (medida de segundos: carga, tokens por segundo, memória e Wh).
 
-**Medir um modelo** (`dev\ferramentas\medir.py`, resultado em `catalogo\medidas.json`): `medir.py <modelo> --qualidade` mede na placa e roda três provas em português conferidas por código (seguir instrução, chamar ferramenta, não inventar; 15 itens). `--processador` mede sem a placa e `--limite 4096,6144` mede como numa placa menor. É uma rodada por modelo: serve para comparar um com outro, não como garantia.
+**Medir um modelo** (`dev\ferramentas\medir.py`, resultado em `catalogo\medidas.json`): `medir.py <modelo> --qualidade` mede na placa e roda três provas em português conferidas por código (seguir instrução, chamar ferramenta, não inventar; 15 itens). Modelo com a parte de imagem ganha mais três perguntas sobre figuras feitas por código; modelo de busca roda um conjunto-ouro de 12 perguntas e, se aceitar imagem, uma busca de imagem por texto com oito figuras. `--processador` mede sem a placa e `--limite 4096,6144` mede como numa placa menor. É uma rodada por modelo: serve para comparar um com outro, não como garantia.
+
+- **Candidato fora dos papéis:** `medir.py <modelo> --proprio --qualidade` sobe um servidor temporário (porta 8098) com os mesmos ajustes do servidor de modelos. `--sem-mtp` mede sem a cabeça MTP e `--mtp-de <outro>` usa a de outro modelo.
+- **Outro motor (Vulkan, só processador):** `--exe <llama-server.exe> --dispositivo Vulkan0 --rotulo vulkan-b11901`. O resultado fica em `motores`, com o rótulo.
+- **Boa vizinhança:** a medida que usa a placa pede a reserva à Central antes (prioridade 5) e libera no fim. Se outro programa carregar um modelo no meio, a rodada sai marcada como `contaminada`.
+
+**Modelos em teste:** um candidato baixado para medir leva `"teste": true` no catálogo. O servidor de modelos passa a servi-lo pelo id (não pelo papel), `GET /api/modelos` o lista em `em_teste`, e nenhum papel muda. Tirar a marca tira o modelo do servidor na partida seguinte.
+
+**Estados de um modelo** (`modelos[].estado`): `loading` (carregando), `loaded` (na placa) e `sleeping` (parado há mais de 15 minutos: o processo fica aberto, mas a memória de vídeo já foi devolvida). A reserva da placa só conta e só tira da memória quem está `loading` ou `loaded`.
 
 **Reserva de GPU** (Central, porta 8070, só deste PC e só com JSON). Quem vai usar a placa pede antes:
 

@@ -313,6 +313,29 @@
       "status": "baixar"
     },
     {
+      "id": "gemma-4-12b-qat-google",
+      "nome": "Gemma 4 12B QAT (arquivo oficial do Google)",
+      "tipo": "llm",
+      "uso": "O mesmo Gemma 4 12B QAT, no arquivo publicado pelo próprio Google (Q4_0, sem cabeça MTP).",
+      "origem": "google/gemma-4-12B-it",
+      "repo": "google/gemma-4-12B-it-qat-q4_0-gguf",
+      "pasta": "llm\\gemma-4-12b-qat-google",
+      "arquivos": [
+        { "caminho": "gemma-4-12b-it-qat-q4_0.gguf" },
+        { "caminho": "mmproj-gemma-4-12b-it-qat-q4_0.gguf" }
+      ],
+      "tamanho_gb": 6.66,
+      "parametros": "12B",
+      "licenca": "apache-2.0",
+      "motor": "llama.cpp",
+      "contexto": 32768,
+      "prioridade": 3,
+      "local": "nucleo",
+      "status": "observar",
+      "teste": true,
+      "motivo": "candidato de 23/12/2026: fonte oficial para o aplicativo do Estúdio; medir contra o gemma-4-12b-qat (arquivo da Unsloth, com MTP)"
+    },
+    {
       "id": "ornith-1.5-35b-a3b",
       "nome": "Ornith 1.5 35B-A3B (agente de código)",
       "tipo": "codigo",
@@ -443,23 +466,27 @@
       "id": "embeddinggemma-2",
       "nome": "EmbeddingGemma 2",
       "tipo": "embeddings",
-      "uso": "Embeddings leves e multilíngues (alternativa ao Qwen3-Embedding).",
+      "uso": "Embeddings leves e multilíngues, de texto e de imagem no mesmo espaço (alternativa ao Qwen3-Embedding).",
       "origem": "google/embeddinggemma-2",
       "repo": "ggml-org/embeddinggemma-2-GGUF",
       "pasta": "embeddings\\embeddinggemma-2",
       "arquivos": [
-        { "caminho": "embeddinggemma-2-Q8_0.gguf" }
+        { "caminho": "embeddinggemma-2-Q8_0.gguf" },
+        { "caminho": "mmproj-embeddinggemma-2-Q8_0.gguf" }
       ],
-      "tamanho_gb": 0.29,
+      "tamanho_gb": 0.81,
       "parametros": "0.7B",
       "licenca": "apache-2.0",
       "motor": "llama.cpp",
-      "contexto": 2048,
+      "contexto": 8192,
       "args": "--embedding",
+      "prefixo_pergunta": "task: search result | query: ",
+      "prefixo_trecho": "title: none | text: ",
       "prioridade": 2,
       "local": "nucleo",
       "status": "observar",
-      "motivo": "fora da nata em 06/11/2026: a busca usa o qwen3-embedding-0.6b"
+      "teste": true,
+      "motivo": "fora da nata em 06/11/2026: a busca usa o qwen3-embedding-0.6b; candidato de 23/12/2026 para os embeddings do Estúdio"
     },
     {
       "id": "medgemma-27b",
@@ -564,6 +591,51 @@
       "prioridade": 2,
       "local": "nucleo",
       "status": "baixar"
+    },
+    {
+      "id": "gemma-4-e2b",
+      "nome": "Gemma 4 E2B QAT (o Gemma menor, arquivo do Google)",
+      "tipo": "leve",
+      "uso": "O irmão menor do E4B, para placa de 4 GB ou computador com 8 GB de RAM.",
+      "origem": "google/gemma-4-E2B-it",
+      "repo": "google/gemma-4-E2B-it-qat-q4_0-gguf",
+      "pasta": "leve\\gemma-4-e2b",
+      "arquivos": [
+        { "caminho": "gemma-4-E2B_q4_0-it.gguf" },
+        { "caminho": "gemma-4-E2B-it-mmproj.gguf", "destino": "mmproj-gemma-4-E2B-it.gguf" }
+      ],
+      "tamanho_gb": 4.04,
+      "parametros": "2B efetivos",
+      "licenca": "apache-2.0",
+      "motor": "llama.cpp",
+      "contexto": 32768,
+      "prioridade": 3,
+      "local": "nucleo",
+      "status": "observar",
+      "teste": true,
+      "motivo": "candidato de 23/12/2026 para as faixas fracas do Estúdio: medir contra o gemma-4-e4b"
+    },
+    {
+      "id": "nanbeige-4.3-3b",
+      "nome": "Nanbeige 4.3 3B (agente pequeno, só texto)",
+      "tipo": "leve",
+      "uso": "Agente pequeno para chamar ferramentas em computador fraco. Só texto; oficialmente em inglês e chinês.",
+      "origem": "Nanbeige/Nanbeige4.3-3B",
+      "repo": "Nanbeige/Nanbeige4.3-3B-GGUF",
+      "pasta": "leve\\nanbeige-4.3-3b",
+      "arquivos": [
+        { "caminho": "Nanbeige4.3-3B-Q4_K_M.gguf" }
+      ],
+      "tamanho_gb": 2.6,
+      "parametros": "3B",
+      "licenca": "apache-2.0",
+      "motor": "llama.cpp",
+      "contexto": 16384,
+      "prioridade": 3,
+      "local": "nucleo",
+      "status": "observar",
+      "teste": true,
+      "motivo": "candidato de 23/12/2026 para o Estúdio rodar só no processador: medir contra o gemma-4-e4b"
     },
     {
       "id": "qwen3.5-2b",

@@ -16,17 +16,26 @@ Uso:
   medir.py MODELO --processador      # so no processador, num servidor proprio e temporario (porta 8098)
   medir.py MODELO --limite 4096,6144 # como numa placa de 4 e de 6 GB (a divisao placa/RAM e real; a
                                      # velocidade e a desta placa, entao vale como teto)
+  medir.py MODELO --proprio --qualidade   # na placa, num servidor temporario com os mesmos ajustes do servidor
+                                     # de modelos: para um candidato que ainda nao esta em nenhum papel
+  medir.py MODELO --proprio --sem-mtp     # o mesmo, sem a cabeca MTP (quanto ela acelera?)
+  medir.py MODELO --proprio --mtp-de OUTRO   # com a cabeca MTP de outro modelo do catalogo
+  medir.py MODELO --proprio --exe CAMINHO\\llama-server.exe --dispositivo Vulkan0 --rotulo vulkan-b11901
+                                     # o mesmo com outro motor (Vulkan, so processador): guarda em "motores"
   medir.py MODELO --sem-guardar      # so mostra
 """
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import ctypes
 import json
 import math
+import os
 import re
 import secrets
+import struct
 import subprocess
 import sys
 import threading
@@ -34,6 +43,7 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -42,6 +52,7 @@ import sabio  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[2]
 MEDIDAS = RAIZ / "catalogo" / "medidas.json"
+CENTRAL = os.environ.get("COFRE_CENTRAL", "http://127.0.0.1:8070")
 SEM_JANELA = 0x08000000
 PORTA_TEMPORARIA = 8098
 CONTEXTO_TEMPORARIO = 8192
@@ -135,8 +146,72 @@ def _tempos(resposta: dict) -> dict:
 
 
 def carregados(base: str, chave: str) -> list[str]:
+    """Os modelos que ocupam a placa agora (carregando ou carregados). Um modelo "sleeping" ja devolveu a memoria."""
     dados, _, _ = http(f"{base}/models", chave=chave, timeout=10)
-    return [m["id"] for m in dados.get("data", []) if (m.get("status") or {}).get("value") not in (None, "unloaded")]
+    return [m["id"] for m in dados.get("data", []) if (m.get("status") or {}).get("value") in ("loaded", "loading")]
+
+
+def no_roteador() -> list[str]:
+    """O que o servidor de modelos tem na placa agora; lista vazia tambem com ele desligado."""
+    try:
+        return carregados(sabio.LLM, sabio.chave_api())
+    except OSError:
+        return []
+
+
+@contextlib.contextmanager
+def placa_reservada(motivo: str, segundos: int = 600):
+    """Pede a placa a Central enquanto a medida roda, como qualquer programa deve fazer (contrato do cofre):
+    prioridade 5 tira da memoria os modelos parados e espera, sem cortar, um modelo que esteja respondendo.
+    Com a Central fechada, so esvazia o servidor de modelos."""
+    token = ""
+    try:
+        gpu, _, status = http(f"{CENTRAL}/api/gpu", timeout=15)
+    except OSError:
+        esvaziar_roteador()
+        yield
+        return
+    pedido = max(1024, int(gpu.get("total_mb") or 12288) - 512 - 2300)  # tudo menos a tela do Windows e a folga
+    for tentativa in range(40):
+        r, _, status = http(f"{CENTRAL}/api/gpu/reservar", {"quem": "Cofre: medidas", "vram_mb": pedido, "prioridade": 5,
+                                                              "motivo": motivo[:200], "segundos": segundos}, timeout=90)
+        if status == 200:
+            token = r.get("token") or ""
+            break
+        try:
+            recusa = json.loads(r.get("erro") or "{}")
+        except ValueError:
+            recusa = {}
+        if recusa.get("codigo") == "MODO_JOGO":
+            raise RuntimeError("Modo jogo ligado: a medida fica para depois.")
+        if tentativa == 39:
+            raise RuntimeError(f"A placa não ficou livre para medir: {recusa.get('texto') or r}")
+        time.sleep(min(30, int(recusa.get("tente_em_s") or 10)))
+    try:
+        yield
+    finally:
+        if token:
+            try:
+                http(f"{CENTRAL}/api/gpu/liberar", {"token": token}, timeout=15)
+            except OSError:
+                pass
+
+
+def esvaziar_roteador() -> None:
+    """So para quando a Central esta fechada e nao ha a quem pedir a placa: tira da memoria o que o servidor de
+    modelos tiver carregado, mas nunca um modelo que esteja respondendo a alguem (isso derrubaria o pedido dele)."""
+    chave = sabio.chave_api()
+    try:
+        nomes = carregados(sabio.LLM, chave)
+        for nome in nomes:
+            slots, _, status = http(f"{sabio.LLM}/slots?model={nome}", chave=chave, timeout=10)
+            if status == 200 and isinstance(slots, list) and any(s.get("is_processing") for s in slots if isinstance(s, dict)):
+                raise RuntimeError(f"{nome} está respondendo a outro programa: a medida fica para depois.")
+        for nome in nomes:
+            descarregar(sabio.LLM, chave, nome)
+    except OSError:
+        return
+    time.sleep(1)
 
 
 def descarregar(base: str, chave: str, modelo: str, repouso_mb: int | None = None) -> None:
@@ -336,6 +411,89 @@ def qualidade(base: str, modelo: str, chave: str) -> dict:
     return r
 
 
+# ---------- Provas com imagem: as figuras sao feitas por codigo, entao a resposta certa e conhecida ----------
+VERMELHO, AZUL, VERDE, AMARELO, ROXO, LARANJA = (220, 30, 30), (30, 60, 220), (30, 160, 60), (245, 210, 30), (130, 40, 170), (245, 130, 20)
+BRANCO, PRETO = (255, 255, 255), (0, 0, 0)
+LADO = 256
+
+
+def _png(cor, lado: int = LADO) -> bytes:
+    """Um PNG RGB de lado x lado; cor(x, y) devolve (r, g, b). So a biblioteca padrao."""
+    linhas = b"".join(b"\x00" + bytes(c for x in range(lado) for c in cor(x, y)) for y in range(lado))
+    bloco = lambda tipo, dados: struct.pack(">I", len(dados)) + tipo + dados + struct.pack(">I", zlib.crc32(tipo + dados) & 0xFFFFFFFF)  # noqa: E731
+    return (b"\x89PNG\r\n\x1a\n" + bloco(b"IHDR", struct.pack(">IIBBBBB", lado, lado, 8, 2, 0, 0, 0))
+            + bloco(b"IDAT", zlib.compress(linhas, 9)) + bloco(b"IEND", b""))
+
+
+def _figura(cor) -> dict:
+    return {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(_png(cor)).decode("ascii")}}
+
+
+def _no_centro(x: int, y: int, raio: int = 70) -> bool:
+    return abs(x - LADO // 2) <= raio and abs(y - LADO // 2) <= raio
+
+
+FIGURAS = {
+    "metades": lambda x, y: VERMELHO if x < LADO // 2 else AZUL,
+    "tres-quadrados": lambda x, y: BRANCO if 104 <= y < 152 and 24 <= x < 232 and (x - 24) % 80 < 48 else PRETO,
+    "cima-baixo": lambda x, y: VERDE if y < LADO // 2 else AMARELO,
+    "quadrado-vermelho": lambda x, y: VERMELHO if _no_centro(x, y) else BRANCO,
+    "circulo-azul": lambda x, y: AZUL if (x - LADO // 2) ** 2 + (y - LADO // 2) ** 2 <= 80 ** 2 else BRANCO,
+    "triangulo-verde": lambda x, y: VERDE if 48 <= y <= 208 and abs(x - LADO // 2) <= (y - 48) // 2 else BRANCO,
+    "listras": lambda x, y: PRETO if (y // 16) % 2 == 0 else BRANCO,
+    "xadrez": lambda x, y: PRETO if (x // 32 + y // 32) % 2 == 0 else BRANCO,
+    "degrade": lambda x, y: (x, x, x),
+    "amarelo-roxo": lambda x, y: AMARELO if x < LADO // 2 else ROXO,
+    "laranja": lambda x, y: LARANJA,
+}
+# (id, figura, pergunta, conferidor)
+VISAO = [
+    ("cor-da-esquerda", "metades", "Qual é a cor da metade esquerda desta imagem? Responda com uma palavra.",
+     lambda t: "vermelh" in _sem_acento(_limpo(t)).lower()),
+    ("contar", "tres-quadrados", "Quantos quadrados brancos há nesta imagem? Responda só com o número.",
+     lambda t: re.fullmatch(r"(3|tres)\.?", _sem_acento(_limpo(t)).lower()) is not None),
+    ("cor-de-baixo", "cima-baixo", "Qual é a cor da metade de baixo desta imagem? Responda com uma palavra.",
+     lambda t: "amarel" in _sem_acento(_limpo(t)).lower()),
+]
+# (pergunta em texto, figura certa): a busca de imagem por texto
+IMAGENS_POR_TEXTO = [
+    ("um quadrado vermelho", "quadrado-vermelho"), ("um círculo azul", "circulo-azul"), ("um triângulo verde", "triangulo-verde"),
+    ("listras pretas e brancas", "listras"), ("um tabuleiro de xadrez", "xadrez"), ("um degradê do escuro para o claro", "degrade"),
+    ("uma imagem metade amarela e metade roxa", "amarelo-roxo"), ("uma imagem toda laranja", "laranja"),
+]
+
+
+def visao(base: str, modelo: str, chave: str) -> dict:
+    """Tres perguntas sobre figuras simples (cor e contagem). Mostra que a parte de imagem funciona; nao mede foto."""
+    falhas = []
+    for ident, figura, pergunta, confere in VISAO:
+        m = conversa(base, modelo, chave, [{"role": "user", "content": [{"type": "text", "text": pergunta}, _figura(FIGURAS[figura])]}])
+        if m.get("erro") or not confere(m.get("content") or ""):
+            falhas.append(ident)
+    return {"acertos": len(VISAO) - len(falhas), "total": len(VISAO), "falhas": falhas}
+
+
+def busca_de_imagem(base: str, modelo: str, chave: str, prefixo_pergunta: str = "") -> dict:
+    """Busca de imagem por texto, com oito figuras feitas por codigo: a figura certa ficou em primeiro? A imagem vai
+    sem prefixo; a pergunta, com o prefixo de pergunta do modelo. Prova o caminho, nao a qualidade em fotos."""
+    nomes = [f for _, f in IMAGENS_POR_TEXTO]
+    r, _, status = http(f"{base}/v1/embeddings", {"model": modelo, "input": [{"content": [_figura(FIGURAS[f])]} for f in nomes]}, chave)
+    if status != 200:
+        return {"erro": f"o motor recusou imagem na rota de embeddings ({status}): {str(r.get('erro'))[:160]}"}
+    figuras = [x["embedding"] for x in sorted(r["data"], key=lambda x: x["index"])]
+    r, _, status = http(f"{base}/v1/embeddings", {"model": modelo, "input": [prefixo_pergunta + q for q, _ in IMAGENS_POR_TEXTO]}, chave)
+    if status != 200:
+        return {"erro": f"{status}: {str(r.get('erro'))[:160]}"}
+    perguntas = [x["embedding"] for x in sorted(r["data"], key=lambda x: x["index"])]
+    cos = lambda a, b: sum(i * j for i, j in zip(a, b)) / (math.sqrt(sum(i * i for i in a) * sum(j * j for j in b)) or 1)  # noqa: E731
+    primeiro, mrr = 0, 0.0
+    for i, v in enumerate(perguntas):
+        ordem = sorted(range(len(figuras)), key=lambda k: cos(v, figuras[k]), reverse=True)
+        primeiro += ordem[0] == i
+        mrr += 1 / (ordem.index(i) + 1)
+    return {"acertos": primeiro, "total": len(perguntas), "mrr": round(mrr / len(perguntas), 3)}
+
+
 TRECHOS = [
     "O corte seco troca de um plano para outro sem nenhuma transição.",
     "O fade-out escurece a imagem aos poucos até a tela ficar preta.",
@@ -364,7 +522,13 @@ PERGUNTAS = [
 ]
 
 
-def busca(base: str, modelo: str, chave: str, prefixo: str = sabio.INSTRUCAO_BUSCA) -> dict:
+def prefixos(m: dict) -> tuple[str, str]:
+    """O que cada modelo de busca espera antes da pergunta e antes do trecho (catalogo: prefixo_pergunta e
+    prefixo_trecho). Sem os campos, vale o formato do Qwen3-Embedding, que o cofre usa."""
+    return str(m.get("prefixo_pergunta", sabio.INSTRUCAO_BUSCA)), str(m.get("prefixo_trecho", ""))
+
+
+def busca(base: str, modelo: str, chave: str, prefixo_pergunta: str = sabio.INSTRUCAO_BUSCA, prefixo_trecho: str = "") -> dict:
     """Conjunto-ouro pequeno: 12 perguntas, 16 trechos. Acerto = o trecho certo ficou em primeiro."""
     def vet(textos):
         r, _, status = http(f"{base}/v1/embeddings", {"model": modelo, "input": textos}, chave)
@@ -372,13 +536,13 @@ def busca(base: str, modelo: str, chave: str, prefixo: str = sabio.INSTRUCAO_BUS
             raise RuntimeError(f"{modelo}: o servidor respondeu {status}: {r.get('erro')}")
         return [x["embedding"] for x in sorted(r["data"], key=lambda x: x["index"])]
     cos = lambda a, b: sum(i * j for i, j in zip(a, b)) / (math.sqrt(sum(i * i for i in a) * sum(j * j for j in b)) or 1)  # noqa: E731
-    t, p = vet(TRECHOS), vet([prefixo + q for q, _ in PERGUNTAS])
+    t, p = vet([prefixo_trecho + x for x in TRECHOS]), vet([prefixo_pergunta + q for q, _ in PERGUNTAS])
     primeiro, mrr = 0, 0.0
     for v, (_, certo) in zip(p, PERGUNTAS):
         ordem = sorted(range(len(t)), key=lambda i: cos(v, t[i]), reverse=True)
         primeiro += ordem[0] == certo
         mrr += 1 / (ordem.index(certo) + 1)
-    return {"acertos": primeiro, "total": len(PERGUNTAS), "mrr": round(mrr / len(PERGUNTAS), 3)}
+    return {"acertos": primeiro, "total": len(PERGUNTAS), "mrr": round(mrr / len(PERGUNTAS), 3), "dimensao": len(t[0])}
 
 
 # ---------- Servidor proprio e temporario (so processador, ou placa com limite) ----------
@@ -424,14 +588,25 @@ def _ram_pico_mb(processo: subprocess.Popen) -> int | None:
     return round(m.pico / 2**20) if psapi.GetProcessMemoryInfo(int(processo._handle), ctypes.byref(m), m.cb) else None
 
 
+def tem_placa(exe: Path) -> bool:
+    """O motor enxerga alguma placa de video? (o de so processador nao lista nenhuma)"""
+    try:
+        s = subprocess.run([str(exe), "--list-devices"], capture_output=True, text=True, timeout=30, creationflags=SEM_JANELA)
+    except Exception:
+        return False
+    linhas = (s.stdout + s.stderr).split("Available devices:")[-1].splitlines()
+    return any(":" in l for l in linhas)
+
+
 @contextlib.contextmanager
-def servidor_temporario(m: dict, extra: list[str], porta: int = PORTA_TEMPORARIA):
+def servidor_temporario(m: dict, extra: list[str], porta: int = PORTA_TEMPORARIA, contexto: int = CONTEXTO_TEMPORARIO,
+                        exe: Path | None = None):
     """Sobe um llama-server so com este modelo e fecha ao sair. Devolve (endereco, chave, processo, segundos ate ligar)."""
     arqs = arquivos_do_modelo(m)
     if not arqs.get("modelo") or not arqs["modelo"].is_file():
         raise RuntimeError(f"{m.get('id')}: arquivo do modelo não encontrado ({arqs.get('modelo')}).")
     chave = secrets.token_urlsafe(12)
-    args = [str(_llama_server()), "-m", str(arqs["modelo"]), "--host", "127.0.0.1", "--port", str(porta), "-c", str(CONTEXTO_TEMPORARIO),
+    args = [str(exe or _llama_server()), "-m", str(arqs["modelo"]), "--host", "127.0.0.1", "--port", str(porta), "-c", str(contexto),
             "--jinja", "--api-key", chave, *str(m.get("args") or "").split(), *extra]
     inicio = time.time()
     p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=SEM_JANELA)
@@ -453,11 +628,41 @@ def servidor_temporario(m: dict, extra: list[str], porta: int = PORTA_TEMPORARIA
         p.wait(timeout=30)
 
 
-def fora_do_roteador(m: dict, limite_mb: int | None = None) -> dict:
-    """So no processador (limite_mb None) ou como numa placa de limite_mb: o llama.cpp divide o modelo entre a placa
-    e a RAM deixando livre o que uma placa menor nao teria."""
-    extra = ["--device", "none"]
-    if limite_mb:
+def argumentos_proprios(m: dict, mtp: bool = True, mtp_de: str | None = None) -> tuple[list[str], int, bool]:
+    """Os ajustes que o servidor de modelos daria a este modelo (iniciar-servidor.ps1), para medir na placa um
+    modelo que ainda nao esta em nenhum papel: (argumentos, contexto, se a cabeca MTP entrou)."""
+    arqs = arquivos_do_modelo(m)
+    extra = ["--fit", "on", "--flash-attn", "on"]
+    if m.get("tipo") != "embeddings":
+        extra += ["--cache-type-k", "q8_0", "--cache-type-v", "q8_0"]
+    if arqs.get("mmproj") and m.get("visao") is not False and arqs["mmproj"].is_file():
+        extra += ["--mmproj", str(arqs["mmproj"])]
+    cabeca = arqs.get("mtp")
+    if mtp_de:
+        outro = papeis.catalogo().get(mtp_de)
+        if not outro:
+            raise RuntimeError(f"{mtp_de} não está no catálogo.")
+        cabeca = arquivos_do_modelo(outro).get("mtp")
+        if not cabeca or not cabeca.is_file():
+            raise RuntimeError(f"{mtp_de} não tem cabeça MTP baixada.")
+    com_mtp = bool(mtp and cabeca and cabeca.is_file())
+    if com_mtp:
+        extra += ["--spec-type", "draft-mtp", "--spec-draft-model", str(cabeca)]
+    return extra, int(m.get("contexto") or CONTEXTO_TEMPORARIO), com_mtp
+
+
+def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = False, provas: bool = False,
+                     mtp: bool = True, mtp_de: str | None = None, exe: Path | None = None, dispositivo: str = "") -> dict:
+    """Num servidor temporario so deste modelo. Tres jeitos: so no processador (o padrao); como numa placa de
+    limite_mb (o llama.cpp divide o modelo entre a placa e a RAM deixando livre o que uma placa menor nao teria);
+    ou na placa inteira com os ajustes do servidor de modelos (proprio). Com provas, roda no mesmo servidor as
+    provas em portugues (ou o conjunto-ouro, num modelo de busca)."""
+    contexto, com_mtp = CONTEXTO_TEMPORARIO, False
+    if proprio:
+        extra, contexto, com_mtp = argumentos_proprios(m, mtp, mtp_de)
+        if dispositivo:  # qual placa, quando o motor enxerga mais de uma (ex.: Vulkan0)
+            extra += ["--device", dispositivo]
+    elif limite_mb:
         livre = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
                                capture_output=True, text=True, timeout=5, creationflags=SEM_JANELA).stdout
         # Numa placa de N MB sobram N - 600 (tela do Windows) - 1024 (a folga padrao do llama.cpp) para o modelo.
@@ -465,13 +670,25 @@ def fora_do_roteador(m: dict, limite_mb: int | None = None) -> dict:
         if margem < 1024:
             raise RuntimeError(f"Esta placa não tem como simular {limite_mb} MB agora (memória livre de menos).")
         extra = ["--fit", "on", "--fit-target", str(margem)]
+    else:
+        extra = ["--device", "none"] if tem_placa(exe or _llama_server()) else []
+    de_busca = m.get("tipo") == "embeddings"
     antes = vram_mb()
-    with servidor_temporario(m, extra) as (base, chave, processo, ligou):
-        v = vetores(base, m["id"], chave) if m.get("tipo") == "embeddings" else velocidade(base, m["id"], chave)
+    with servidor_temporario(m, extra, contexto=contexto, exe=exe) as (base, chave, processo, ligou):
+        v = vetores(base, m["id"], chave) if de_busca else velocidade(base, m["id"], chave)
         v["carga_s"] = round(ligou + (v.get("carga_s") or 0), 1)
         depois = vram_mb()
-        v["vram_mb"] = max(0, depois - antes) if limite_mb and antes is not None and depois is not None else 0
+        v["vram_mb"] = max(0, depois - antes) if (limite_mb or proprio) and antes is not None and depois is not None else 0
+        if provas:
+            v["provas"] = busca(base, m["id"], chave, *prefixos(m)) if de_busca else qualidade(base, m["id"], chave)
+            if "--mmproj" in extra:  # o modelo tem a parte de imagem
+                v["imagem"] = busca_de_imagem(base, m["id"], chave, prefixos(m)[0]) if de_busca else visao(base, m["id"], chave)
         v["ram_pico_mb"] = _ram_pico_mb(processo)
+    if proprio:
+        v["mtp"] = com_mtp
+    intrusos = no_roteador() if (proprio or limite_mb) else []
+    if intrusos:  # outro programa carregou modelo no meio: velocidade e memoria desta rodada nao valem
+        v["contaminada"] = intrusos
     return v
 
 
@@ -537,6 +754,13 @@ def main() -> int:
     ap.add_argument("--processador", action="store_true", help="só no processador, num servidor temporário")
     ap.add_argument("--limite", default="", help="memórias de vídeo a simular, em MB, separadas por vírgula (ex.: 4096,6144,8192)")
     ap.add_argument("--sem-placa", action="store_true", help="pula a medida pelo servidor de modelos")
+    ap.add_argument("--proprio", action="store_true",
+                    help="na placa, num servidor temporário com os ajustes do servidor de modelos (para modelo fora dos papéis)")
+    ap.add_argument("--sem-mtp", action="store_true", help="com --proprio: sem a cabeça MTP")
+    ap.add_argument("--mtp-de", default="", help="com --proprio: usa a cabeça MTP deste outro modelo do catálogo")
+    ap.add_argument("--exe", default="", help="outro llama-server.exe (Vulkan, só processador); pede --rotulo")
+    ap.add_argument("--dispositivo", default="", help="com --exe e --proprio: a placa a usar (ex.: Vulkan0)")
+    ap.add_argument("--rotulo", default="", help="nome com que a medida de --exe é guardada (ex.: vulkan-b11901)")
     ap.add_argument("--sem-guardar", action="store_true")
     a = ap.parse_args()
     m = papeis.catalogo().get(a.modelo)
@@ -546,17 +770,49 @@ def main() -> int:
     de_busca = m.get("tipo") == "embeddings"
     saida: dict = {}
     salvar = (lambda *x: None) if a.sem_guardar else guardar
-    if not a.sem_placa:
-        chave, repouso = sabio.chave_api(), None
-        for outro in carregados(sabio.LLM, chave):  # medir a carga e a memoria pede a placa vazia
-            descarregar(sabio.LLM, chave, outro)
-        time.sleep(1)
+    usa_placa = a.proprio or bool(a.limite) or not (a.sem_placa or a.processador)
+    if not usa_placa:
+        return _medir(a, m, de_busca, saida, salvar)
+    with placa_reservada(f"medindo {a.modelo}"):
+        codigo = _medir(a, m, de_busca, saida, salvar)
+    return codigo
+
+
+def _medir(a, m: dict, de_busca: bool, saida: dict, salvar) -> int:
+    if a.exe:
+        if not a.rotulo or not Path(a.exe).is_file():
+            print("--exe pede um llama-server.exe que exista e um --rotulo.", file=sys.stderr)
+            return 2
+        r = fora_do_roteador(m, proprio=a.proprio, provas=a.qualidade, mtp=not a.sem_mtp, mtp_de=a.mtp_de or None,
+                             exe=Path(a.exe), dispositivo=a.dispositivo)
+        r |= {"modo": "placa" if a.proprio else "processador", "dispositivo": a.dispositivo or None}
+        saida[a.rotulo] = r
+        salvar(a.modelo, "motores", r, a.rotulo)
+        print(json.dumps(saida, ensure_ascii=False, indent=1))
+        return 0
+    if a.proprio:
+        variante = "sem-mtp" if a.sem_mtp else f"mtp-de-{a.mtp_de}" if a.mtp_de else "padrao"
+        r = fora_do_roteador(m, proprio=True, provas=a.qualidade and variante == "padrao", mtp=not a.sem_mtp, mtp_de=a.mtp_de or None)
+        provas, imagem = r.pop("provas", None), r.pop("imagem", None)
+        saida[f"proprio_{variante}"] = r
+        salvar(a.modelo, "proprio", r, variante)
+        if provas:
+            saida["qualidade"] = provas
+            salvar(a.modelo, "busca" if de_busca else "qualidade", provas)
+        if imagem:
+            saida["imagem"] = imagem
+            salvar(a.modelo, "busca_de_imagem" if de_busca else "visao", imagem)
+    elif not a.sem_placa:
+        chave = sabio.chave_api()
         repouso = vram_mb()
         saida["placa"] = vetores(sabio.LLM, a.modelo, chave) if de_busca else velocidade(sabio.LLM, a.modelo, chave)
         salvar(a.modelo, "placa", saida["placa"])
         if a.qualidade:
-            saida["qualidade"] = busca(sabio.LLM, a.modelo, chave) if de_busca else qualidade(sabio.LLM, a.modelo, chave)
+            saida["qualidade"] = busca(sabio.LLM, a.modelo, chave, *prefixos(m)) if de_busca else qualidade(sabio.LLM, a.modelo, chave)
             salvar(a.modelo, "busca" if de_busca else "qualidade", saida["qualidade"])
+            if arquivos_do_modelo(m).get("mmproj") and m.get("visao") is not False and not de_busca:
+                saida["visao"] = visao(sabio.LLM, a.modelo, chave)
+                salvar(a.modelo, "visao", saida["visao"])
         descarregar(sabio.LLM, chave, a.modelo, repouso)
     if a.processador:
         saida["processador"] = fora_do_roteador(m)

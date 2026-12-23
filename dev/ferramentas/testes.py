@@ -886,6 +886,7 @@ class ReservaDeGpu(unittest.TestCase):
                        # Nenhum teste fala com o ComfyUI nem com o servidor de modelos de verdade.
                        mock.patch.object(central, "comfyui_fila", return_value=None),
                        mock.patch.object(central, "_ocupado", return_value=False),
+                       mock.patch.object(central, "_respondendo", return_value=False),
                        mock.patch.object(central, "modelos_na_memoria", return_value=[])]
         for t in self.trocas:
             t.start()
@@ -932,6 +933,77 @@ class ReservaDeGpu(unittest.TestCase):
             self.assertEqual((r["codigo"], r["tente_em_s"]), ("OCUPADO", 30))
             d.assert_not_called()
             self.assertTrue(central.gpu_reservar("Studio", 6000, 8)["ok"])        # urgente tira assim mesmo
+            d.assert_called_once()
+
+    def test_modelo_dormindo_nao_conta_nem_e_acordado(self):
+        self.placa["vram_usada_gb"] = 9.0                                          # outro programa ocupa a placa
+        dormindo = [{"id": "gemma-4-12b-qat", "estado": "sleeping"}]
+        with mock.patch.object(central, "modelos_na_memoria", return_value=dormindo), \
+             mock.patch.object(central, "descarregar") as d:
+            r = central.gpu_reservar("Studio", 6000, 5)
+        self.assertEqual((r["ok"], r["codigo"], r["descarregados"]), (False, "SEM_VRAM", []))
+        d.assert_not_called()                                                     # dormindo ja devolveu a memoria
+        self.assertEqual(central.na_placa(dormindo + [{"id": "x", "estado": "loaded"}, {"id": "y", "estado": "loading"}]),
+                         [{"id": "x", "estado": "loaded"}, {"id": "y", "estado": "loading"}])
+        for t in self.trocas:                                                     # agora com o _ocupado de verdade
+            if getattr(t, "attribute", "") == "_ocupado":
+                t.stop()
+        try:
+            with mock.patch.object(central, "modelos_na_memoria", return_value=dormindo), \
+                 mock.patch.object(central.sabio, "http_json", side_effect=AssertionError("acordaria o modelo")):
+                self.assertNotIsInstance(central._ocupado, mock.Mock)             # e a funcao de verdade
+                self.assertFalse(central._ocupado())                              # nao pergunta os slots de quem dorme
+        finally:
+            for t in self.trocas:
+                if getattr(t, "attribute", "") == "_ocupado":
+                    t.start()
+
+    def test_modelo_no_meio_de_uma_tarefa_conta_como_em_uso(self):
+        carregado = [{"id": "gemma-4-12b-qat", "estado": "loaded"}]
+        slot = lambda tarefa, respondendo=False: [{"id": 0, "is_processing": respondendo, "id_task": tarefa}]  # noqa: E731
+        for t in self.trocas:                                                     # com o _ocupado de verdade
+            if getattr(t, "attribute", "") == "_ocupado":
+                t.stop()
+        try:
+            with mock.patch.object(central, "modelos_na_memoria", return_value=carregado):
+                with mock.patch.object(central.sabio, "http_json", side_effect=[slot(5), slot(5)]):
+                    self.assertFalse(central._ocupado())                          # parado nas duas olhadas
+                with mock.patch.object(central.sabio, "http_json", side_effect=[slot(5), slot(7)]):
+                    self.assertTrue(central._ocupado())                           # atendeu um pedido entre as duas: agente no meio da tarefa
+                with mock.patch.object(central.sabio, "http_json", side_effect=[slot(5, True)]) as http:
+                    self.assertTrue(central._ocupado())                           # respondendo agora: nem espera a segunda olhada
+                    self.assertEqual(http.call_count, 1)
+                with mock.patch.object(central.sabio, "http_json", side_effect=[slot(5, True)]):
+                    self.assertTrue(central._amostra_de_uso()["gemma-4-12b-qat"][0])
+        finally:
+            for t in self.trocas:
+                if getattr(t, "attribute", "") == "_ocupado":
+                    t.start()
+
+    def test_sai_o_menor_modelo_que_resolve(self):
+        self.placa["vram_usada_gb"] = 11.6                                         # agente + busca + tela
+        dois = [{"id": "gemma-4-12b-qat", "estado": "loaded"}, {"id": "qwen3-embedding-0.6b", "estado": "loaded"}]
+        peso = {"gemma-4-12b-qat": 10000, "qwen3-embedding-0.6b": 1900}
+        def saiu(m):
+            self.placa["vram_usada_gb"] -= {"gemma-4-12b-qat": 8.5, "qwen3-embedding-0.6b": 1.7}[m]
+            return {"ok": True}
+        with mock.patch.object(central, "modelos_na_memoria", return_value=dois), \
+             mock.patch.object(central, "_liberavel_mb", side_effect=lambda ms: sum(peso[m["id"]] for m in ms)), \
+             mock.patch.object(central, "descarregar", side_effect=saiu):
+            r = central.gpu_reservar("Studio", 1000, 5, "render")                 # falta 1 GB: tirar a busca resolve
+            self.assertEqual((r["ok"], r["descarregados"]), (True, ["qwen3-embedding-0.6b"]))   # o agente ficou
+            central.RESERVAS.clear()
+            self.placa["vram_usada_gb"] = 11.6
+            r = central.gpu_reservar("Studio", 4500, 5, "transcrição")            # a busca não basta: sai o maior
+            self.assertEqual((r["ok"], r["descarregados"]), (True, ["gemma-4-12b-qat"]))
+
+    def test_pedido_que_chega_na_hora_de_tirar_o_modelo_recusa(self):
+        modelos, descarregar = self._com_modelo()
+        with modelos, descarregar as d, mock.patch.object(central, "_respondendo", return_value=True):
+            r = central.gpu_reservar("Studio", 6000, 5)
+            self.assertEqual((r["ok"], r["codigo"], r["descarregados"]), (False, "OCUPADO", []))
+            d.assert_not_called()                                                 # nunca tira um modelo no meio de um pedido
+            self.assertTrue(central.gpu_reservar("Studio", 6000, 9)["ok"])        # o urgente tira assim mesmo
             d.assert_called_once()
 
     def test_comfyui_so_reserva_com_trabalho_na_fila(self):
@@ -1113,8 +1185,9 @@ class ContratoComOutrosProgramas(unittest.TestCase):
                        mock.patch.object(central, "MODO_JOGO", Path(_PASTA_DOS_TESTES.name) / "sem-modo-jogo.txt"),
                        mock.patch.object(central, "comfyui_fila", return_value=None),
                        mock.patch.object(central, "_ocupado", return_value=False),
+                       mock.patch.object(central, "_respondendo", return_value=False),
                        mock.patch.object(central, "modelos_na_memoria", return_value=[]),
-                       mock.patch.object(central, "apelidos", return_value=None)]
+                       mock.patch.object(central, "servidor_de_modelos", return_value=None)]
         for t in self.trocas:
             t.start()
         self.servidor = ThreadingHTTPServer(("127.0.0.1", 0), central.Central)
@@ -1190,18 +1263,31 @@ class ContratoComOutrosProgramas(unittest.TestCase):
         for campo in ("id", "quantizacao", "bytes", "licenca", "contexto", "ferramentas", "imagem", "vram_mb", "carregado"):
             self.assertIn(campo, agente["modelo"])
         self.assertNotIn("A:\\", json.dumps(d))                                     # nenhum caminho deste disco
-        with mock.patch.object(central, "apelidos", return_value={"studio-agente": "outro-modelo"}):
-            trocado = self.pedir("/api/modelos")[1]["papeis"][0]
+        self.assertEqual((agente["modelo"]["estado"], agente["modelo"]["carregado"]), (None, False))
+        servidor = ({"studio-agente": "outro-modelo", "studio-embeddings": "qwen3-embedding-0.6b"},
+                    {"outro-modelo": "loaded", "gemma-4-12b-qat": "sleeping", "qwen3-embedding-0.6b": "loaded"})
+        with mock.patch.object(central, "servidor_de_modelos", return_value=servidor):
+            d = self.pedir("/api/modelos")[1]
+        trocado = d["papeis"][0]
         self.assertEqual((trocado["servindo"], trocado["apelido_em_dia"]), ("outro-modelo", False))
+        self.assertEqual((trocado["modelo"]["estado"], trocado["modelo"]["carregado"]), ("sleeping", False))   # dormindo nao e carregado
+        self.assertEqual((d["papeis"][2]["modelo"]["estado"], d["papeis"][2]["modelo"]["carregado"]), ("loaded", True))
+        self.assertIsInstance(d["em_teste"], list)
+        for candidato in d["em_teste"]:                                             # so o que o catalogo marca e ja foi baixado
+            self.assertIn("contexto", candidato)
+            self.assertNotIn(candidato["id"], [x["modelo"]["id"] for x in d["papeis"]])
 
     def test_medir_recusa_com_codigo(self):
         self.assertEqual(central.medir_papel("inventado", "")[0], 404)
-        with mock.patch.object(central.sabio, "servidor_ok", return_value=False):
-            self.assertEqual(central.medir_papel("studio-agente", "")[1]["codigo"], "SERVICO_DESLIGADO")
+        self.assertEqual(central.medir_papel("studio-agente", "")[1]["codigo"], "SERVICO_DESLIGADO")   # chat desligado
         with mock.patch.object(central, "MODO_JOGO", Path(__file__)):
             self.assertEqual(central.medir_papel("studio-agente", "")[1]["codigo"], "MODO_JOGO")
-        with mock.patch.object(central.sabio, "servidor_ok", return_value=True), central.TRAVA_PERGUNTA:
-            self.assertEqual(central.medir_papel("studio-agente", "")[1]["codigo"], "OCUPADO")
+        ligado = ({"studio-agente": "gemma-4-12b-qat"}, {"gemma-4-12b-qat": "unloaded"})
+        with mock.patch.object(central, "servidor_de_modelos", return_value=ligado):
+            with central.TRAVA_PERGUNTA:
+                self.assertEqual(central.medir_papel("studio-agente", "")[1]["codigo"], "OCUPADO")
+            status, r = central.medir_papel("", "qwen3.5-0.8b")                    # baixado, mas o servidor nao o serve
+            self.assertEqual((status, r["codigo"]), (409, "NAO_SERVIDO"))
 
     def test_so_quem_ligou_desliga_e_papel_vale_para_descarregar(self):
         with mock.patch.object(central.sabio, "servidor_ok", return_value=True), \
@@ -1252,6 +1338,12 @@ class ProvasDeMedir(unittest.TestCase):
         self.assertEqual(central._quantizacao("gemma-4-E4B_q4_0-it.gguf"), "Q4_0")
         self.assertEqual(central._quantizacao("gpt-oss-20b-MXFP4.gguf"), "MXFP4")
         self.assertIsNone(central._quantizacao("pt_BR-faber-medium.onnx"))
+        gemma_e = {"gemma-4-E2B_q4_0-it.gguf": {}, "gemma-4-E2B-it-mmproj.gguf": {}}       # a parte de imagem com outro nome
+        self.assertEqual(central._principal(gemma_e), "gemma-4-E2B_q4_0-it.gguf")
+        self.assertEqual(central._principal({"mmproj-F16.gguf": {}, "MTP/mtp-x-Q8_0.gguf": {}, "x-UD-Q4_K_XL.gguf": {}}), "x-UD-Q4_K_XL.gguf")
+        cap = central._capacidades("gemma-e", {"gemma-e": {"tipo": "leve"}}, {"gemma-e": {"arquivos": gemma_e}}, {}, {})
+        self.assertTrue(cap["imagem"])
+        self.assertEqual(cap["quantizacao"], "Q4_0")
 
     def test_prova_de_ferramentas_aceita_uma_por_vez(self):
         import medir
@@ -1266,6 +1358,104 @@ class ProvasDeMedir(unittest.TestCase):
         with mock.patch.object(medir, "conversa", side_effect=modelo_falso):
             falhas, paralelo = medir._prova_de_ferramentas("x", "m", "k")
         self.assertEqual((falhas, paralelo), ([], False))
+
+    def test_ajustes_de_um_candidato_fora_dos_papeis(self):
+        import medir
+        m = {"id": "x", "tipo": "llm", "contexto": 32768}
+        arqs = {"modelo": Path("m.gguf"), "mmproj": Path("mmproj-x.gguf"), "mtp": Path("mtp-x.gguf")}
+        with mock.patch.object(medir, "arquivos_do_modelo", return_value=arqs), mock.patch.object(Path, "is_file", return_value=True):
+            extra, contexto, com_mtp = medir.argumentos_proprios(m)                # os mesmos ajustes do servidor de modelos
+            self.assertEqual((contexto, com_mtp), (32768, True))
+            for esperado in ("--mmproj", "draft-mtp", "--cache-type-k", "--flash-attn"):
+                self.assertIn(esperado, extra)
+            sem, _, entrou = medir.argumentos_proprios(m, mtp=False)
+            self.assertFalse(entrou)
+            self.assertNotIn("--spec-type", sem)
+            de_busca, ctx, _ = medir.argumentos_proprios({"id": "v", "tipo": "embeddings"})
+            self.assertNotIn("--cache-type-k", de_busca)                           # vetores ficam em 16 bits
+            self.assertEqual(ctx, medir.CONTEXTO_TEMPORARIO)
+            with self.assertRaises(RuntimeError):
+                medir.argumentos_proprios(m, mtp_de="nao-existe-no-catalogo")
+
+    def test_medida_pede_a_placa_pela_central(self):
+        import medir
+        modelos = {"data": [{"id": "a", "status": {"value": "loaded"}}, {"id": "b", "status": {"value": "sleeping"}},
+                            {"id": "c", "status": {"value": "loading"}}, {"id": "d", "status": {"value": "unloaded"}}]}
+        with mock.patch.object(medir, "http", return_value=(modelos, 0.1, 200)):
+            self.assertEqual(medir.carregados("x", "k"), ["a", "c"])               # dormindo ja devolveu a placa
+        pedidos = []
+
+        def central_falsa(url, corpo=None, chave="", timeout=300):
+            pedidos.append((url.rsplit("/api/", 1)[-1], corpo))
+            if url.endswith("/api/gpu"):
+                return {"total_mb": 12288}, 0.0, 200
+            if url.endswith("/reservar"):
+                if sum(1 for u, _ in pedidos if u == "gpu/reservar") == 1:          # na primeira vez um modelo esta respondendo
+                    return {"erro": json.dumps({"codigo": "OCUPADO", "tente_em_s": 1})}, 0.0, 409
+                return {"ok": True, "token": "abc"}, 0.0, 200
+            return {"ok": True}, 0.0, 200
+        with mock.patch.object(medir, "http", side_effect=central_falsa), mock.patch.object(medir.time, "sleep", lambda s: None):
+            with medir.placa_reservada("medindo x"):
+                pass
+        self.assertEqual([u for u, _ in pedidos], ["gpu", "gpu/reservar", "gpu/reservar", "gpu/liberar"])
+        self.assertEqual(pedidos[1][1]["prioridade"], 5)                           # espera modelo ocupado, tira os parados
+        self.assertEqual(pedidos[1][1]["vram_mb"], 12288 - 512 - 2300)
+        self.assertEqual(pedidos[-1][1], {"token": "abc"})
+        with mock.patch.object(medir, "http", side_effect=OSError("central fechada")), \
+             mock.patch.object(medir, "esvaziar_roteador") as esvaziou:
+            with medir.placa_reservada("medindo x"):
+                pass
+        esvaziou.assert_called_once()                                              # sem a Central, so esvazia o servidor
+
+    def test_sem_a_central_a_medida_nao_tira_modelo_que_esta_respondendo(self):
+        import medir
+        chamadas = []
+
+        def servidor(url, corpo=None, chave="", timeout=300):
+            chamadas.append(url.rsplit("/", 1)[-1].split("?")[0])
+            if url.endswith("/models"):
+                return {"data": [{"id": "gemma-4-12b-qat", "status": {"value": "loaded"}}]}, 0.0, 200
+            if "/slots" in url:
+                return [{"id": 0, "is_processing": True}], 0.0, 200
+            return {"success": True}, 0.0, 200
+        with mock.patch.object(medir, "http", side_effect=servidor), mock.patch.object(medir.time, "sleep", lambda s: None):
+            with self.assertRaisesRegex(RuntimeError, "respondendo"):
+                medir.esvaziar_roteador()
+        self.assertNotIn("unload", chamadas)                                       # nada foi tirado da memoria
+
+    def test_figuras_de_prova_e_conferidores_de_imagem(self):
+        import medir
+        import struct
+        for nome, cor in medir.FIGURAS.items():
+            png = medir._png(cor)
+            self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n", nome)
+            self.assertEqual(struct.unpack(">II", png[16:24]), (medir.LADO, medir.LADO), nome)
+        confere = {i: c for i, _, _, c in medir.VISAO}
+        self.assertTrue(confere["cor-da-esquerda"]("Vermelho."))
+        self.assertFalse(confere["cor-da-esquerda"]("Azul"))
+        self.assertTrue(confere["contar"]("3"))
+        self.assertTrue(confere["contar"]("Três"))
+        self.assertFalse(confere["contar"]("São 4 quadrados"))
+        self.assertTrue(confere["cor-de-baixo"]("amarela"))
+        self.assertEqual({f for _, f in medir.IMAGENS_POR_TEXTO} - set(medir.FIGURAS), set())
+
+    def test_busca_usa_o_formato_de_cada_modelo(self):
+        import medir
+        self.assertEqual(medir.prefixos({"prefixo_pergunta": "P: ", "prefixo_trecho": "T: "}), ("P: ", "T: "))
+        self.assertEqual(medir.prefixos({}), (sabio.INSTRUCAO_BUSCA, ""))           # sem os campos: o formato do cofre
+        enviados = []
+
+        def http_falso(url, corpo=None, chave="", timeout=300):
+            enviados.append(corpo["input"])
+            trechos = len(corpo["input"]) == len(medir.TRECHOS)                    # o vetor aponta o trecho certo: acerta todas
+            return {"data": [{"index": i, "embedding": [1.0 if j == (i if trechos else medir.PERGUNTAS[i][1]) else 0.0
+                                                         for j in range(len(medir.TRECHOS))]}
+                             for i in range(len(corpo["input"]))]}, 0.1, 200
+        with mock.patch.object(medir, "http", side_effect=http_falso):
+            r = medir.busca("x", "m", "k", "P: ", "T: ")
+        self.assertEqual((r["acertos"], r["total"], r["mrr"], r["dimensao"]), (12, 12, 1.0, 16))
+        self.assertTrue(all(x.startswith("T: ") for x in enviados[0]))
+        self.assertTrue(all(x.startswith("P: ") for x in enviados[1]))
 
 
 if __name__ == "__main__":

@@ -22,11 +22,29 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import papeis  # noqa: E402
 
-VERSAO = "2026.12.1"
+VERSAO = "2026.12.3"
 GRUPO = "Studio"  # os papeis que o contrato promete (grupo em catalogo\papeis.json)
 
 # A mais nova primeiro. "quebra": quem usava a versao anterior precisa mudar algo.
 MUDANCAS = [
+    {"versao": "2026.12.3", "data": "2026-12-23", "quebra": False,
+     "texto": "Reserva com prioridade 3 a 7: também conta como em uso o modelo que atendeu um pedido nos últimos 2 segundos (agente no meio de uma tarefa). A resposta é 409 OCUPADO."},
+    {"versao": "2026.12.3", "data": "2026-12-23", "quebra": False,
+     "texto": "Reserva: quando é preciso tirar um modelo da memória, sai o menor que resolve. O agente fica, se tirar a busca basta."},
+    {"versao": "2026.12.3", "data": "2026-12-23", "quebra": False,
+     "texto": "As medidas do Cofre pedem a placa pela reserva, como qualquer programa, e não tiram mais modelo da memória por conta própria."},
+    {"versao": "2026.12.2", "data": "2026-12-23", "quebra": False,
+     "texto": "modelos[].estado pode ser loading, loaded ou sleeping (dormindo: o processo segue aberto, mas a placa já foi devolvida)."},
+    {"versao": "2026.12.2", "data": "2026-12-23", "quebra": False,
+     "texto": "/api/modelos traz estado em cada modelo, carregado só vale com loaded, e a lista em_teste (modelos servidos pelo id, fora dos papéis)."},
+    {"versao": "2026.12.2", "data": "2026-12-23", "quebra": False,
+     "texto": "/api/medir aceita modelo em teste pelo id; modelo baixado que o servidor não serve devolve 409 NAO_SERVIDO."},
+    {"versao": "2026.12.2", "data": "2026-12-23", "quebra": False,
+     "texto": "Reserva: modelo dormindo não conta como memória a liberar e não é mais acordado pela conferência de ocupado."},
+    {"versao": "2026.12.2", "data": "2026-12-23", "quebra": False,
+     "texto": "Regra nova: com reserva de outro programa em /api/gpu, não carregue modelo que não caiba em disponivel_mb; espere a reserva vencer."},
+    {"versao": "2026.12.2", "data": "2026-12-23", "quebra": False,
+     "texto": "Regra nova: rodada longa com um modelo pede reserva do tamanho dele; o servidor de modelos serve também os candidatos em teste, pelo id."},
     {"versao": "2026.12.1", "data": "2026-12-23", "quebra": False,
      "texto": "Primeira versão numerada: o número aparece em /api/estado, /health e /api/contrato."},
     {"versao": "2026.12.1", "data": "2026-12-23", "quebra": False,
@@ -53,13 +71,17 @@ REGRAS = [
     "No campo model da porta 8080, use o nome do papel. O modelo por trás pode mudar; o nome do papel não.",
     "Com modo_jogo verdadeiro, não ligue nada e não use a placa de vídeo.",
     "Desligue ou descarregue só o que você ligou ou carregou.",
-    "A reserva da placa é um acordo entre programas: o servidor de modelos não a consulta. Durante a sua reserva, não chame o modelo.",
+    "A reserva da placa é um acordo entre programas: o servidor de modelos não a consulta. Numa reserva para trabalho fora do servidor de modelos (render, transcrição), não chame o modelo enquanto ela durar.",
+    "Rodada longa com um modelo (testes, medidas, uma sessão do agente que não pode parar no meio): reserve o tamanho dele (vram_mb das fichas) antes de carregá-lo, diga o motivo, renove enquanto durar e libere no fim. Os outros programas esperam pelo tente_em_s.",
+    "Sem reserva, um modelo parado pode sair da memória a pedido de outro programa. Ele volta sozinho no pedido seguinte; só o tempo de carga se perde.",
+    "Antes de um pedido que vai carregar modelo (carregado falso em /api/modelos), olhe /api/gpu: havendo reserva de outro programa e o modelo não cabendo em disponivel_mb, espere a reserva vencer.",
+    "Modelos em teste (em_teste em /api/modelos) são pedidos pelo id, um por vez, e descarregados no fim com /api/descarregar. Eles saem da lista sem aviso de quebra.",
 ]
 
 PRIORIDADES = [
     {"de": 0, "ate": 2, "nome": "só se couber", "efeito": "Usa só a memória livre. Nunca tira um modelo da memória.",
      "uso": "transcrição, pré-visualização e tudo que também roda no processador"},
-    {"de": 3, "ate": 7, "nome": "pode pedir espaço", "efeito": "Se faltar memória, tira da memória os modelos parados do chat e o que o ComfyUI parado guarda. Se um modelo estiver respondendo, recebe 409 OCUPADO.",
+    {"de": 3, "ate": 7, "nome": "pode pedir espaço", "efeito": "Se faltar memória, tira da memória os modelos parados do chat (o menor que resolve) e o que o ComfyUI parado guarda. Com um modelo em uso (respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO.",
      "uso": "render e exportação (use 5)"},
     {"de": 8, "ate": 10, "nome": "urgente", "efeito": "Tira os modelos da memória mesmo que um esteja respondendo: a resposta em andamento é cortada.",
      "uso": "só a pedido direto da pessoa"},
@@ -75,8 +97,9 @@ ERROS = [
     {"status": 404, "codigo": "NAO_ENCONTRADO", "quando": "Token de reserva vencido ou liberado; papel ou modelo desconhecido."},
     {"status": 409, "codigo": "MODO_JOGO", "quando": "Modo jogo ligado: nada liga e a placa não é cedida."},
     {"status": 409, "codigo": "SEM_VRAM", "quando": "Não cabe. Veja disponivel_mb, reservas e tente_em_s."},
-    {"status": 409, "codigo": "OCUPADO", "quando": "Um modelo está respondendo, ou outra medida está em andamento. Veja tente_em_s."},
+    {"status": 409, "codigo": "OCUPADO", "quando": "Um modelo está em uso (respondendo, ou no meio de uma tarefa em passos), ou outra medida está em andamento. Veja tente_em_s."},
     {"status": 409, "codigo": "SERVICO_DESLIGADO", "quando": "O serviço que a rota usa não está ligado."},
+    {"status": 409, "codigo": "NAO_SERVIDO", "quando": "O modelo está baixado, mas o servidor de modelos não o serve: está fora dos papéis e sem a marca de teste."},
     {"status": 409, "codigo": "NAO_E_SEU", "quando": "Desligar um serviço que outro ligou, sem forcar."},
     {"status": 500, "codigo": "INTERNO", "quando": "Defeito da Central. O pedido estava certo."},
 ]
@@ -90,7 +113,7 @@ ROTAS = [
         "papeis_rev": "muda quando o modelo de um papel do contrato muda",
         "servicos": "{chat, biblioteca, conselho, comfyui}: verdadeiro quando o serviço responde",
         "ligando": "serviços que ainda estão abrindo", "falhou": "serviços que não abriram em 5 minutos",
-        "modelos": "[{id, estado}] dos modelos na memória; vazio é normal",
+        "modelos": "[{id, estado}] dos modelos abertos; vazio é normal. estado: loading (carregando), loaded (na placa) ou sleeping (parado há mais de 15 min: a placa já foi devolvida e ele acorda no próximo pedido)",
         "modo_jogo": "verdadeiro ou falso",
         "placa": "{vram_usada_gb, vram_total_gb, watts} ou nulo, com até 10 s de atraso",
         "memoria": "{ram_livre_gb, ram_total_gb}",
@@ -99,7 +122,10 @@ ROTAS = [
      "nota": "Os outros campos são do painel e podem mudar sem aviso."},
     {"metodo": "GET", "rota": "/api/modelos", "consulta": {"todos": "1 inclui os papéis fora do contrato"},
      "resposta": {"papeis": "[{papel, uso, rota, modelo, servindo, apelido_em_dia}]",
-                  "modelo": "{id, nome, parametros, quantizacao, formato, bytes, licenca, contexto, ferramentas, imagem, dimensao, vram_mb, carregado, medido_em}",
+                  "modelo": "{id, nome, parametros, quantizacao, formato, bytes, licenca, contexto, ferramentas, imagem, dimensao, vram_mb, medido_em, estado, carregado}",
+                  "estado": "unloaded, loading, loaded ou sleeping; nulo se o servidor de modelos não serve o modelo ou está desligado",
+                  "carregado": "verdadeiro só com estado loaded",
+                  "em_teste": "[modelo]: candidatos baixados, fora dos papéis, que o servidor de modelos serve pelo id",
                   "servindo": "o id que responde pelo nome do papel agora; nulo com o chat desligado",
                   "apelido_em_dia": "falso depois de uma troca de modelo, até o chat reiniciar: nesse intervalo use modelo.id"}},
     {"metodo": "GET", "rota": "/api/fichas", "resposta": {
@@ -111,12 +137,12 @@ ROTAS = [
     {"metodo": "POST", "rota": "/api/desligar", "corpo": {"servico": "o mesmo de /api/ligar", "quem": "o mesmo nome usado em /api/ligar", "forcar": "opcional"},
      "resposta": {"ok": "verdadeiro ou falso", "texto": "o que foi fechado"}, "erros": ["NAO_E_SEU", "CAMPO_INVALIDO"]},
     {"metodo": "POST", "rota": "/api/descarregar", "corpo": {"modelo": "id do modelo ou nome do papel"}, "resposta": {"ok": True, "texto": "..."}},
-    {"metodo": "POST", "rota": "/api/medir", "corpo": {"papel": "nome do papel (ou modelo: id)"},
+    {"metodo": "POST", "rota": "/api/medir", "corpo": {"papel": "nome do papel", "modelo": "no lugar de papel: o id de qualquer modelo que o servidor de modelos serve, inclusive em teste"},
      "resposta": {"modelo": "id", "carga_s": "segundos até a primeira resposta; nulo se já estava carregado", "leitura_tok_s": "número",
                   "geracao_tok_s": "número", "vram_mb": "memória de vídeo que o modelo ocupou; nulo se já estava carregado",
                   "contexto": "tokens", "segundos": "duração da pergunta padrão", "watts": "média do computador durante a medida (estimada)",
                   "wh_por_pergunta": "energia de uma pergunta padrão: ler 600 tokens e gerar 128"},
-     "erros": ["MODO_JOGO", "SERVICO_DESLIGADO", "OCUPADO", "NAO_ENCONTRADO"],
+     "erros": ["MODO_JOGO", "SERVICO_DESLIGADO", "NAO_SERVIDO", "OCUPADO", "NAO_ENCONTRADO"],
      "nota": "Texto fixo de cerca de 600 tokens e 128 gerados. Leva de 3 a 30 s. Em papel de embeddings devolve dimensao, trechos_s e wh_do_lote (32 trechos)."},
     {"metodo": "GET", "rota": "/api/gpu", "resposta": {
         "placa": "falso se não deu para ler a placa", "total_mb": "", "usada_mb": "", "livre_mb": "", "reservado_mb": "",

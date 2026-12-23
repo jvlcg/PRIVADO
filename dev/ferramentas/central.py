@@ -162,6 +162,9 @@ def consumo_pc(gpu_w: float | None, cpu: float | None) -> int | None:
 
 
 def modelos_na_memoria() -> list[dict]:
+    """Os modelos que o servidor de modelos tem abertos, com o estado: "loading" (carregando), "loaded" (na placa)
+    ou "sleeping" (parado ha mais de 15 min: o processo continua, mas a memoria de video ja foi devolvida; acorda
+    no proximo pedido). Quem esta "unloaded" nao aparece."""
     try:
         dados = sabio.http_json(f"{sabio.LLM}/models", timeout=5).get("data", [])
     except Exception:
@@ -172,6 +175,11 @@ def modelos_na_memoria() -> list[dict]:
         if valor and valor != "unloaded":
             saida.append({"id": m["id"], "estado": valor})
     return saida
+
+
+def na_placa(modelos: list[dict]) -> list[dict]:
+    """So os que ocupam memoria de video agora: um modelo dormindo ja devolveu a dele."""
+    return [m for m in modelos if m.get("estado") in ("loaded", "loading")]
 
 
 def estado() -> dict:
@@ -613,7 +621,7 @@ def descarregar(modelo: str) -> dict:
     """Tira um modelo da memoria. Aceita o id do modelo ou o nome de um papel."""
     if modelo in {p["id"] for p in papeis.ler()}:
         modelo = papeis.modelo(modelo)
-    if modelo not in {m["id"] for m in modelos_na_memoria()}:
+    if modelo not in {m["id"] for m in na_placa(modelos_na_memoria())}:
         return {"ok": True, "texto": f"{modelo} já estava fora da memória"}
     sabio.http_json(f"{sabio.LLM}/models/unload", {"model": modelo}, timeout=120)
     _placa["quando"] = 0.0
@@ -624,13 +632,21 @@ def descarregar(modelo: str) -> dict:
 LICENCAS_LIVRES = {"apache-2.0": "sim, com o texto da licença e os avisos", "mit": "sim, com o aviso de copyright"}
 
 
-def apelidos() -> dict[str, str] | None:
-    """Nome de papel -> id do modelo que responde por ele no servidor de modelos agora. None com o chat desligado."""
+def servidor_de_modelos() -> tuple[dict[str, str], dict[str, str]] | None:
+    """O que o servidor de modelos serve agora: ({nome de papel: id do modelo}, {id do modelo: estado}).
+    None com o chat desligado."""
     try:
         dados = sabio.http_json(f"{sabio.LLM}/models", timeout=5).get("data", [])
     except Exception:
         return None
-    return {a: m["id"] for m in dados for a in m.get("aliases") or []}
+    return ({a: m["id"] for m in dados for a in m.get("aliases") or []},
+            {m["id"]: (m.get("status") or {}).get("value") or "unloaded" for m in dados})
+
+
+def apelidos() -> dict[str, str] | None:
+    """Nome de papel -> id do modelo que responde por ele no servidor de modelos agora. None com o chat desligado."""
+    s = servidor_de_modelos()
+    return None if s is None else s[0]
 
 
 def _quantizacao(arquivo: str) -> str | None:
@@ -644,11 +660,19 @@ def _arquivos(ident: str, estado_modelos: dict) -> dict:
 
 def _principal(arquivos: dict) -> str:
     nomes = [Path(a).name for a in arquivos]
-    return next((n for n in nomes if not n.startswith(("mmproj", "mtp-"))), nomes[0] if nomes else "")
+    # A parte de imagem e a cabeca MTP nao sao o arquivo principal (o nome varia: "mmproj-F16", "...-it-mmproj").
+    return next((n for n in nomes if "mmproj" not in n.lower() and not n.lower().startswith("mtp-")), nomes[0] if nomes else "")
 
 
-def _capacidades(ident: str, cat: dict, est: dict, med: dict, na_memoria: set[str]) -> dict:
+def _medida_na_placa(md: dict) -> dict:
+    """A medida na placa de um modelo: a feita pelo servidor de modelos ("placa") ou, num candidato que ainda nao
+    ocupa papel, a feita num servidor proprio com os mesmos ajustes ("proprio.padrao")."""
+    return (md or {}).get("placa") or ((md or {}).get("proprio") or {}).get("padrao") or {}
+
+
+def _capacidades(ident: str, cat: dict, est: dict, med: dict, estados: dict[str, str]) -> dict:
     m, arqs, md = cat.get(ident) or {}, _arquivos(ident, est), med.get(ident) or {}
+    na_placa_medida = _medida_na_placa(md)
     de_busca = m.get("tipo") in ("embeddings", "reranker")
     prova = (md.get("qualidade") or {}).get("ferramentas") or {}
     principal = _principal(arqs)
@@ -660,10 +684,11 @@ def _capacidades(ident: str, cat: dict, est: dict, med: dict, na_memoria: set[st
         # Ferramentas: o resultado da prova de medir.py (5 pedidos de edicao); None = ainda nao medido.
         "ferramentas": False if de_busca else (prova["acertos"] >= prova["total"] - 1 if prova else None),
         "ferramentas_em_paralelo": None if de_busca or not prova else bool(prova.get("paralelo")),
-        "imagem": m.get("visao") is not False and any(Path(a).name.startswith("mmproj") for a in arqs),
-        "dimensao": (md.get("placa") or {}).get("dimensao"),
-        "vram_mb": (md.get("placa") or {}).get("vram_mb"), "medido_em": (md.get("placa") or {}).get("quando"),
-        "carregado": ident in na_memoria,
+        "imagem": m.get("visao") is not False and any("mmproj" in Path(a).name.lower() for a in arqs),
+        "dimensao": na_placa_medida.get("dimensao") or (md.get("busca") or {}).get("dimensao"),
+        "vram_mb": na_placa_medida.get("vram_mb"), "medido_em": na_placa_medida.get("quando"),
+        # estado no servidor de modelos: unloaded, loading, loaded ou sleeping; None se ele nao serve este modelo.
+        "estado": estados.get(ident), "carregado": estados.get(ident) == "loaded",
     }
 
 
@@ -671,8 +696,8 @@ def modelos_do_contrato(todos: bool = False) -> dict:
     """O que ha por tras de cada papel, sem nada pessoal: GET /api/modelos."""
     cat, est = papeis.catalogo(), papeis._json(papeis.ESTADO).get("modelos") or {}
     med = medir.ler_medidas().get("modelos") or {}
-    servindo = apelidos()
-    na_memoria = {m["id"] for m in modelos_na_memoria()} if servindo is not None else set()
+    servidor = servidor_de_modelos()
+    servindo, estados = servidor if servidor is not None else (None, {})
     saida = []
     for p in contrato.papeis_do_contrato(todos):
         ident = str(p.get("modelo") or papeis.PADRAO.get(p["id"], ""))
@@ -681,9 +706,14 @@ def modelos_do_contrato(todos: bool = False) -> dict:
         atual = (servindo or {}).get(p["id"])
         saida.append({"papel": p["id"], "uso": p.get("uso") or "", "trocado_em": p.get("trocado_em") or "",
                       "rota": contrato.ROTA_DO_PAPEL.get((cat.get(ident) or {}).get("tipo"), "/v1/chat/completions"),
-                      "modelo": _capacidades(ident, cat, est, med, na_memoria),
+                      "modelo": _capacidades(ident, cat, est, med, estados),
                       "servindo": atual, "apelido_em_dia": None if servindo is None else atual == ident})
-    return {"contrato": contrato.VERSAO, "papeis_rev": contrato.papeis_rev(), "chat_ligado": servindo is not None, "papeis": saida}
+    # Modelos em teste: baixados, fora dos papeis, servidos pelo id para quem quiser medi-los ("teste": true no catalogo).
+    feitos = papeis.baixados()
+    em_teste = [_capacidades(i, cat, est, med, estados) for i, m in cat.items()
+                if m.get("teste") is True and m.get("motor") == "llama.cpp" and i in feitos]
+    return {"contrato": contrato.VERSAO, "papeis_rev": contrato.papeis_rev(), "chat_ligado": servindo is not None, "papeis": saida,
+            "em_teste": em_teste}
 
 
 def fichas() -> dict:
@@ -726,8 +756,12 @@ def medir_papel(papel: str, modelo: str) -> tuple[int, dict]:
         return 400, {"erro": f"{modelo} não roda no servidor de modelos (motor {m.get('motor')})", "codigo": "CAMPO_INVALIDO"}
     if MODO_JOGO.exists():
         return 409, {"erro": "Modo jogo ligado: a placa está reservada para o jogo.", "codigo": "MODO_JOGO"}
-    if not sabio.servidor_ok(SERVICOS["chat"]["teste"]):
+    servidor = servidor_de_modelos()
+    if servidor is None:
         return 409, {"erro": "O servidor de modelos está desligado: ligue com /api/ligar {servico: chat}.", "codigo": "SERVICO_DESLIGADO"}
+    if modelo not in servidor[1]:
+        return 409, {"erro": f"O servidor de modelos não serve {modelo}: ele está baixado, mas fora dos papéis e sem a marca de teste.",
+                     "codigo": "NAO_SERVIDO"}
     if not TRAVA_PERGUNTA.acquire(blocking=False):
         return 409, {"erro": "Outra pergunta ou medida está em andamento.", "codigo": "OCUPADO", "tente_em_s": 30}
     try:
@@ -787,18 +821,45 @@ def gpu_estado(fresco: bool = True) -> dict:
             "reservas": [_publica(r) for r in vivas]}
 
 
-def _ocupado() -> bool:
-    """Algum modelo do chat esta respondendo agora? (a Central numa pergunta, ou um slot do llama-server em uso)"""
+JANELA_DE_USO_S = 2.0  # quem atendeu um pedido nesse intervalo esta no meio de uma tarefa em passos
+
+
+def _amostra_de_uso() -> dict[str, tuple[bool, tuple]]:
+    """Por modelo carregado: (respondendo agora?, a ultima tarefa atendida por cada slot)."""
+    amostra = {}
+    for m in modelos_na_memoria():
+        if m.get("estado") != "loaded":  # perguntar pelos slots de um modelo dormindo (ou fora da memoria) o acordaria
+            continue
+        try:
+            slots = [s for s in sabio.http_json(f"{sabio.LLM}/slots?model={urllib.parse.quote(m['id'])}", timeout=5)
+                     if isinstance(s, dict)]
+        except Exception:
+            continue
+        amostra[m["id"]] = (any(s.get("is_processing") for s in slots), tuple((s.get("id"), s.get("id_task")) for s in slots))
+    return amostra
+
+
+def _respondendo(modelo: str) -> bool:
+    """Este modelo esta respondendo neste instante? Conferido logo antes de tira-lo da memoria: tirar um modelo no
+    meio de um pedido derruba o pedido de quem o fez (erro 500 no servidor de modelos)."""
+    return _amostra_de_uso().get(modelo, (False, ()))[0]
+
+
+def _ocupado(janela: float = JANELA_DE_USO_S) -> bool:
+    """Algum modelo do chat esta em uso? Vale a Central no meio de uma pergunta, um modelo respondendo agora e um
+    modelo que atendeu outro pedido durante a janela de observacao: um agente fica um instante parado entre um passo
+    e o seguinte, e tirar o modelo nessa hora quebraria a tarefa no meio."""
     if TRAVA_PERGUNTA.locked():
         return True
-    for m in modelos_na_memoria():  # so os ja carregados: perguntar por um modelo fora da memoria o carregaria
-        try:
-            slots = sabio.http_json(f"{sabio.LLM}/slots?model={urllib.parse.quote(m['id'])}", timeout=5)
-            if any(s.get("is_processing") for s in slots if isinstance(s, dict)):
-                return True
-        except Exception:
-            pass
-    return False
+    antes = _amostra_de_uso()
+    if any(respondendo for respondendo, _ in antes.values()):
+        return True
+    if not antes or janela <= 0:
+        return False
+    time.sleep(janela)
+    depois = _amostra_de_uso()
+    return any(respondendo or tarefas_vistas != antes.get(modelo, (False, tarefas_vistas))[1]
+               for modelo, (respondendo, tarefas_vistas) in depois.items())
 
 
 def _liberavel_mb(modelos: list[dict]) -> int:
@@ -807,7 +868,7 @@ def _liberavel_mb(modelos: list[dict]) -> int:
     cat, med = papeis.catalogo(), medir.ler_medidas().get("modelos") or {}
     total = 0
     for m in modelos:
-        medido = ((med.get(m["id"]) or {}).get("placa") or {}).get("vram_mb")
+        medido = _medida_na_placa(med.get(m["id"])).get("vram_mb")
         total += int(medido * 1.15) if medido else int(float((cat.get(m["id"]) or {}).get("tamanho_gb") or 4) * 1024 * 1.4)
     return total
 
@@ -882,14 +943,22 @@ def gpu_reservar(quem: str, vram_mb: int, prioridade: int = 5, motivo: str = "",
         return recusa("SEM_VRAM", f"Pedido maior que a placa ({e['total_mb']} MB).", [], None)
     descarregados: list[str] = []
     if e["disponivel_mb"] < vram_mb and pode_descarregar and prioridade >= PRIORIDADE_DESCARREGA:
-        modelos = modelos_na_memoria()
+        modelos = na_placa(modelos_na_memoria())  # um modelo dormindo ja devolveu a memoria: tira-lo nao ajuda
         guardado = comfyui_guardado_mb() if comfyui_fila() == 0 else 0  # so o ComfyUI parado cede o que guarda
         teto = e["total_mb"] - FOLGA_VRAM_MB - max(e["usada_mb"] - _liberavel_mb(modelos) - guardado, e["reservado_mb"])
         if teto >= vram_mb:  # so mexe no que esta na memoria quando isso resolve
             if prioridade < PRIORIDADE_URGENTE and modelos and _ocupado():
-                return recusa("OCUPADO", "Um modelo está respondendo agora: tente de novo em instantes.", [], 30)
+                return recusa("OCUPADO", "Um modelo está em uso agora: tente de novo em instantes.", [], 30)
             tamanho = lambda m: _liberavel_mb([m])  # noqa: E731
-            for m in sorted(modelos, key=tamanho, reverse=True):  # o maior primeiro: quase sempre basta um
+            falta = vram_mb - e["disponivel_mb"]
+            crescente = sorted(modelos, key=tamanho)
+            basta = next((m for m in crescente if tamanho(m) >= falta), None)
+            # Sai o menor que sozinho resolve (o agente fica, se tirar a busca basta); se nenhum resolve sozinho,
+            # do maior para o menor.
+            ordem = [basta] + [m for m in reversed(crescente) if m is not basta] if basta else list(reversed(crescente))
+            for m in ordem:
+                if prioridade < PRIORIDADE_URGENTE and _respondendo(m["id"]):  # chegou um pedido enquanto a Central decidia
+                    return recusa("OCUPADO", "Um modelo começou a responder agora: tente de novo em instantes.", descarregados, 30)
                 try:
                     descarregar(m["id"])
                     descarregados.append(m["id"])
