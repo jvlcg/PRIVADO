@@ -1,6 +1,6 @@
 # O que roda em cada faixa de PC
 
-Atualizado em 23/12/2026. Diz qual modelo indicar em cada tipo de computador com Windows e de onde vem cada número.
+Atualizado em 27/12/2026. Diz qual modelo indicar em cada tipo de computador com Windows e de onde vem cada número.
 
 ## Resumo
 
@@ -13,7 +13,7 @@ Atualizado em 23/12/2026. Diz qual modelo indicar em cada tipo de computador com
 | Placa de 8 GB | Gemma 4 E4B | 42 a 95 (uma placa mais antiga ficou em 10,5) | publicado |
 | Placa de 12 GB | Gemma 4 12B | 38 a 57 (51 a 55 na RTX 4070, com o arquivo do Google). 90 a 126 com a cabeça MTP, que hoje só tem arquivo de terceiro | medido; publicado |
 | Placa de 16 GB | Gemma 4 12B. O 26B, só depois de medir | 12B: 89, e 226 com a cabeça. 26B: 170, e 323 com a cabeça | publicado |
-| Placa de 24 GB | Gemma 4 26B | 160 | publicado |
+| Placa de 24 GB | Gemma 4 26B, depois de medir. Até lá, a regra indica o 12B | 26B: 160. 12B: 84 | publicado |
 
 O corte para conversa e agente é de 10 tokens por segundo. Nas faixas com placa, a tabela indica o maior modelo que cabe inteiro nela, com espaço para a conversa.
 
@@ -113,6 +113,8 @@ O 26B ainda não é a indicação: a fonte não diz o contexto nem a memória qu
 
 **Gemma 4 26B.** Na RTX 3090 ele gerou 160 e leu 4.506, numa prova com 4 mil tokens lidos e 128 gerados ([publicado](https://atomic.chat/blog/guides/best-local-llms-for-rtx-3090)). Com contexto de 32 mil, ocupou 17,0 GB. O arquivo é da própria Atomic Chat, não o do Google. O 12B, na mesma placa, gerou 84.
 
+A regra do catálogo indica o 12B até alguém medir o 26B inteiro numa placa assim: a nota dele nas tarefas do Estúdio foi feita com ele dividido com a RAM, e essa prova não vale para o outro modo.
+
 ## Modelo maior, dividido com a RAM
 
 O motor sabe deixar uma parte do modelo na placa e o resto na RAM. Em quatro faixas, o modelo seguinte roda assim:
@@ -128,7 +130,11 @@ O motor sabe deixar uma parte do modelo na placa e o resto na RAM. Em quatro fai
 - **O 12B em 6 GB** passa rente ao corte já no teto. O computador de verdade deve ficar abaixo.
 - **O 26B em 12 GB** é o modelo que o cofre usa para responder com fonte. Ele acertou 15 de 15 nas provas e 30 de 30 nas tarefas do Estúdio. Mas a velocidade varia: na primeira rodada leu 70 e gerou 38; na segunda, 358 e 65. O 12B lê cerca de 2.200.
 
-**Pela regra de empate do catálogo, os modelos divididos viriam antes.** Com as notas no teto, ela escolhe o maior, desde que passe de 10 tokens por segundo, e não olha se ele cabe inteiro na placa. O resumo olha, e por isso indica os da segunda coluna.
+**A regra de empate do catálogo põe primeiro quem cabe inteiro na placa.** Até a versão 2026.12.7 do contrato ela não olhava isso, e os divididos vinham antes. Agora, nas quatro faixas da tabela, o resumo e a regra dizem o mesmo: os da segunda coluna.
+
+**Perto do limite, o mesmo modelo entra inteiro numa vez e dividido na outra.** A memória livre que o motor enxerga muda. Com os mesmos ajustes, o E4B imitando uma placa de 4 GB e o 12B da Unsloth imitando uma de 8 GB entraram divididos em 23/12/2026 e inteiros em 26/12/2026.
+
+**Quem usa a placa junto com o modelo precisa de mais folga.** A tabela é a do Cofre, em que só o modelo ocupa a placa. O render do Estúdio usa até 1,3 GB dela ao mesmo tempo, e por isso ele indica o E2B em placa de 6 GB. Numa de 4 GB, com o render ao lado, nem o E2B cabe inteiro: a regra ainda o indica, por ser o que ocupa menos memória. A folga de cada um está em `regras.folga_mb`, na lista única.
 
 ## Vídeo integrado
 

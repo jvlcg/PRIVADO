@@ -72,11 +72,18 @@
       "transcricao": { "vezes_o_tempo_real_min": 1 }
     },
     "empate": {
-      "nota": "Combinado com o Estúdio em 23/12/2026. Empatam os modelos cuja soma de acertos das rodadas difere em até margem_da_soma do máximo (0,067: 2 em 30). No grupo empatado vem primeiro quem tem prova no jeito de rodar da máquina. Depois: com a prova no teto (o melhor do grupo a menos de uma margem do máximo), vale no_teto (o de maior parametros_bi primeiro e, do mesmo tamanho, o de maior geracao_tok_s na medida principal daquele jeito de rodar); abaixo do teto, vale desempate (o que ocupa menos memória, com placa e RAM somadas quando o modelo se divide, e depois o de maior geracao_tok_s). margem_de_acertos é a margem sobre a mediana, para quem só tem a mediana.",
+      "nota": "Combinado com o Estúdio em 23/12/2026. Empatam os modelos cuja soma de acertos das rodadas difere em até margem_da_soma do máximo (0,067: 2 em 30). No grupo empatado vem primeiro quem tem prova no jeito de rodar da máquina. A prova só vale para o mesmo jeito e o mesmo modo, inteiro na placa ou dividido com a RAM (prova_vale_para). Se nenhum modelo do grupo cabe inteiro na placa, a prova e o no_teto não valem, e vale desempate. Depois: com a prova no teto (o melhor do grupo a menos de uma margem do máximo), vale no_teto (primeiro os que cabem inteiros na placa; entre eles, o de maior parametros_bi; do mesmo tamanho, o de maior geracao_tok_s na medida principal daquele jeito de rodar); abaixo do teto, vale desempate (o que ocupa menos memória, com placa e RAM somadas quando o modelo se divide, e depois o de maior geracao_tok_s). margem_de_acertos é a margem sobre a mediana, para quem só tem a mediana.",
       "margem_de_acertos": 1,
       "margem_da_soma": 0.067,
       "desempate": ["memoria", "velocidade"],
-      "no_teto": ["maior", "velocidade"]
+      "prova_vale_para": ["jeito", "inteiro"],
+      "no_teto": ["inteiro", "maior", "velocidade"]
+    },
+    "folga_mb": {
+      "nota": "Pedido do Estúdio em 23/12/2026. O modelo conta como inteiro numa placa quando a memória de uma medida inteira dele, de qualquer variante daquele jeito de rodar, mais as três folgas, cabe nela; ele abre com o contexto dessa medida. As folgas: a do sistema (a tela do Windows), a do motor (o que o llama.cpp deixa livre) e a do aplicativo que usa a placa ao mesmo tempo. O render do Estúdio ocupa até 1,3 GB (medido por ele). Por isso, em placa de 6 GB, o Cofre indica o E4B e o Estúdio, o E2B.",
+      "sistema": 600,
+      "motor": 1024,
+      "aplicativos": { "cofre": 0, "estudio": 1300 }
     }
   },
   "observar_orgs": [

@@ -85,6 +85,14 @@ Info "Processador: $($cpu.Name.Trim()) ($($cpu.NumberOfCores) nucleos, $($cpu.Nu
 Info "Memoria: $ramGb GB"
 Info "Video: $($placas -join '; ')"
 
+# O motor pede as bibliotecas do Visual C++, que um Windows recem-instalado pode nao ter. Sem elas ele nem abre, e o erro
+# do Windows nao diz por que. Nada e instalado aqui: quem usa este computador decide.
+$faltam = @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') | Where-Object { -not (Test-Path -LiteralPath (Join-Path $env:SystemRoot "System32\$_")) }
+if ($faltam) {
+    throw ("Este Windows nao tem as bibliotecas do Visual C++ que o motor pede ($($faltam -join ', ')). " +
+           'Elas vem no instalador oficial da Microsoft (Visual C++ Redistributable, x64): https://aka.ms/vs/17/release/vc_redist.x64.exe')
+}
+
 $motorCpu = Motor-DeTeste 'cpu'
 if (-not $motorCpu) { throw 'Motor de so processador nao encontrado (motores\llama.cpp-outras-maquinas).' }
 $rotuloCpu = "cpu-$(Versao-DoMotor $motorCpu)"

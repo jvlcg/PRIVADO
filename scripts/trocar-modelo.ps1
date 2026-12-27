@@ -90,7 +90,10 @@ function Testar-Modelo($m, [string]$papel) {
     $arqs = @($m.arquivos | ForEach-Object { Caminho-Destino $m $_ })
     $gguf = $arqs | Where-Object { (Split-Path $_ -Leaf) -notmatch '^(mmproj|mtp-)' -and $_ -match '\.gguf$' } | Select-Object -First 1
     if (-not $gguf -or -not (Test-Path -LiteralPath $gguf)) { return [pscustomobject]@{ ok = $false; motivo = 'arquivo do modelo nao encontrado' } }
-    $argumentos = @('-m', "`"$gguf`"", '--host', '127.0.0.1', '--port', "$PortaTeste", '-c', '4096', '--fit', 'on', '--reasoning-budget', '0')
+    # O servidor de teste fica no ar enquanto o modelo responde. Com uma chave sorteada, nenhum outro programa nem site o usa.
+    $chaveTeste = Nova-Chave 'teste-'
+    $argumentos = @('-m', "`"$gguf`"", '--host', '127.0.0.1', '--port', "$PortaTeste", '-c', '4096', '--fit', 'on', '--reasoning-budget', '0',
+        '--api-key', $chaveTeste, '--cors-origins', 'localhost')
     $argumentos += @(([string]$m.args) -split '\s+' | Where-Object { $_ })
     New-Item -ItemType Directory -Force -Path $PastaLogs | Out-Null
     $log = Join-Path $PastaLogs 'teste-modelo.log'
@@ -106,7 +109,7 @@ function Testar-Modelo($m, [string]$papel) {
         if (-not $pronto) { return [pscustomobject]@{ ok = $false; motivo = 'o modelo nao carregou (veja logs\teste-modelo.log)' } }
         $carregou = $relogio.Elapsed.TotalSeconds
         $t0 = [Diagnostics.Stopwatch]::StartNew()
-        $cab = @{ 'Content-Type' = 'application/json; charset=utf-8' }
+        $cab = @{ 'Content-Type' = 'application/json; charset=utf-8'; Authorization = "Bearer $chaveTeste" }
         if ($papel -eq 'busca') {
             $r = Invoke-RestMethod -Method Post -Uri "$base/v1/embeddings" -Headers $cab -TimeoutSec 120 -Body ([Text.Encoding]::UTF8.GetBytes('{"input": ["como purificar agua da chuva"]}'))
             $ok = @($r.data[0].embedding).Count -gt 0

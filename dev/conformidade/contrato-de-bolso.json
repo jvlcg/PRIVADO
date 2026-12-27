@@ -1,10 +1,14 @@
 {
- "minimo": "2026.12.7",
+ "minimo": "2026.12.8",
  "perfil": "bolso",
  "o_que_e": "O contrato do Cofre reduzido ao que o produto leva: uma central que divide a placa de vídeo e um servidor de modelos no formato OpenAI, sem nada que seja só de uma máquina.",
  "autenticacao_aceita": [
   "chave",
   "opcional"
+ ],
+ "portas_dos_modelos_aceitas": [
+  "chave",
+  "livre"
  ],
  "regras": [
   "Tudo escuta só em 127.0.0.1. Chame a central pelo seu programa, não pela página do navegador: pedido com Origin de outro endereço recebe 403.",
@@ -12,6 +16,7 @@
   "Decida pelo status HTTP e pelo campo codigo. O texto de erro pode mudar.",
   "Mande a chave em todo pedido, no cabeçalho Authorization: Bearer, também à central. Só /health responde sem chave. O campo autenticacao diz o que a instalação exige: \"chave\" recusa o pedido sem chave (401 SEM_CHAVE); \"opcional\" deixa passar o pedido sem chave, mas recusa a chave errada.",
   "Os endereços não são fixos: a central e o servidor de modelos podem estar em qualquer porta desta máquina, ou na mesma. Leia os dois em enderecos.",
+  "Toda porta que o servidor de modelos abre, ou que um programa aberto por ele abre, pede a mesma chave. A instalação em que isso não vale diz autenticacao.portas_dos_modelos: \"livre\"; sem o campo, vale \"chave\". Quem usa fala só com os dois endereços de enderecos.",
   "No campo model do servidor de modelos, use o nome do papel. O modelo por trás pode mudar; o nome do papel não.",
   "Desligue ou descarregue só o que você ligou ou carregou.",
   "A reserva da placa é um acordo entre programas: o servidor de modelos não a consulta. Numa reserva para trabalho fora do servidor de modelos (render, transcrição), não chame o modelo enquanto ela durar.",
@@ -100,10 +105,10 @@
     "gerado_em": "data",
     "origem": "{projeto, contrato}: quem gerou a lista",
     "aviso": "os limites do que a lista diz, em uma frase",
-    "regras": "{cortes: por papel, o mínimo para um modelo ser indicado; empate: como desempatar}",
+    "regras": "{cortes: por papel, o mínimo para um modelo ser indicado; empate: como desempatar; folga_mb: a memória da placa que não é do modelo}",
     "papeis": "a lista única de papéis, com o que cada um quer dizer",
     "maquinas": "as máquinas em que houve medida",
-    "modelos": "[{id, nome, papeis, em_uso, licenca{nome, spdx, pode_vender, pode_embutir, texto}, fabricante, arquivos[{uso, repositorio, revisao, caminho, bytes, sha256, oficial}], capacidades, uso, medidas[{jeito, variante, maquina, motor, data, grau, velocidade_e_teto, provas}], situacao, grau}]"
+    "modelos": "[{id, nome, papeis, em_uso, licenca{nome, spdx, pode_vender, pode_embutir, texto}, fabricante, arquivos[{uso, repositorio, revisao, caminho, bytes, sha256, oficial}], capacidades, uso, medidas[{jeito, variante, maquina, motor, data, grau, velocidade_e_teto, inteiro, contexto, vram_mb, provas}], situacao, grau}]"
    },
    "nota": "A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. Pode trazer também referencias: medidas publicadas por terceiros, cada uma com a fonte, que não são prova. O esquema acompanha a suíte de conformidade (lista-unica.schema.json)."
   },
@@ -146,7 +151,16 @@
    "resposta": {
     "ok": true,
     "texto": "..."
-   }
+   },
+   "recusa": {
+    "ok": false,
+    "codigo": "OCUPADO",
+    "tente_em_s": "segundos até tentar de novo"
+   },
+   "erros": [
+    "OCUPADO"
+   ],
+   "nota": "Responde depois que o modelo saiu da memória, e não quando aceita o pedido: um modelo grande leva de 1 a 3 s. Se ele não sair em 20 s, vem 409 OCUPADO. Use prazo de 30 s ou mais."
   },
   {
    "metodo": "POST",
@@ -183,7 +197,7 @@
     "usada_mb": "",
     "livre_mb": "",
     "reservado_mb": "",
-    "disponivel_mb": "total - 512 - o maior entre usada e reservado",
+    "disponivel_mb": "total - 512 - o maior entre usada e reservado; 0 se não deu para ler a placa",
     "reservas": "como em /api/estado"
    }
   },
@@ -211,13 +225,14 @@
     "disponivel_mb": "",
     "reservas": "",
     "descarregados": "",
-    "tente_em_s": "segundos até a reserva da frente vencer; nulo quando não depende de reserva"
+    "tente_em_s": "segundos até a reserva da frente vencer; 30 em OCUPADO; nulo quando não depende de reserva"
    },
    "erros": [
     "CAMPO_INVALIDO",
     "SEM_VRAM",
     "OCUPADO"
-   ]
+   ],
+   "nota": "Use prazo de 60 s ou mais: abrir espaço pode esperar modelos saírem da memória. Quem fecha a conexão antes da resposta perde a reserva."
   },
   {
    "metodo": "POST",
@@ -252,12 +267,12 @@
   {
    "status": 400,
    "codigo": "JSON_INVALIDO",
-   "quando": "O corpo não é JSON."
+   "quando": "O corpo não é JSON, ou não está em UTF-8."
   },
   {
    "status": 400,
    "codigo": "CAMPO_INVALIDO",
-   "quando": "Falta um campo obrigatório ou o valor tem o tipo errado. O campo erro diz qual."
+   "quando": "Falta um campo obrigatório, o valor tem o tipo errado ou o texto tem letra de controle no meio (quebra de linha, por exemplo). O campo erro diz qual."
   },
   {
    "status": 401,
@@ -267,7 +282,7 @@
   {
    "status": 403,
    "codigo": "ORIGEM",
-   "quando": "Pedido vindo de outro site, ou POST sem Content-Type: application/json."
+   "quando": "Pedido vindo de outro site; Host que não é localhost nem um número de IP, com ou sem porta; Host ou Origin repetido; ou POST sem Content-Type: application/json."
   },
   {
    "status": 404,
@@ -287,7 +302,7 @@
   {
    "status": 409,
    "codigo": "OCUPADO",
-   "quando": "Um modelo está em uso (respondendo, ou no meio de uma tarefa em passos), ou outra medida está em andamento. Veja tente_em_s."
+   "quando": "Um modelo está em uso (carregando, respondendo, ou no meio de uma tarefa em passos), outra medida está em andamento, ou o modelo que precisava sair da memória ainda não saiu. Veja tente_em_s."
   },
   {
    "status": 409,
@@ -322,7 +337,7 @@
    "de": 3,
    "ate": 7,
    "nome": "pode pedir espaço",
-   "efeito": "Se faltar memória, tira da memória os modelos parados (o menor que resolve). Com um modelo em uso (respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO.",
+   "efeito": "Se faltar memória, tira da memória os modelos parados (o menor que resolve). Com um modelo em uso (carregando, respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO.",
    "uso": "render e exportação (use 5)"
   },
   {

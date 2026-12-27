@@ -35,6 +35,7 @@ if ($AtencaoRapida -and $opcoes -and $opcoes.Contains('"--use-ck-attention"')) {
 
 Titulo 'ComfyUI'
 Info "Endereco: http://127.0.0.1:$Porta"
+if ($Rede) { Aviso 'Aberto para a rede: o ComfyUI nao tem chave nem senha. Qualquer aparelho da mesma rede pode usa-lo.' }
 Info 'Para comecar: Workflow > Browse Templates. Para parar: Ctrl+C.'
 Mostrar-Estimativa 'comfyui' "$(Texto-Custo 2.5) por imagem, $(Texto-Custo 13) por objeto 3D, $(Texto-Custo 50) por video de 2 s, $(Texto-Custo 155) por animacao"
 Push-Location $raizPortatil

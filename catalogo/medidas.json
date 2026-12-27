@@ -19,7 +19,8 @@
     "watts": 126,
     "wh_do_lote": 0.006,
     "quando": "2026-12-23",
-    "motor": "llama.cpp b12138"
+    "motor": "llama.cpp b12138",
+    "inteiro": true
    },
    "busca": {
     "acertos": 9,
@@ -81,7 +82,8 @@
      "quando": "2026-12-23",
      "trechos_s_frio": 168,
      "motor": "llama.cpp b11901",
-     "trechos_s_na_primeira_carga": 33
+     "trechos_s_na_primeira_carga": 33,
+     "inteiro": true
     },
     "cuda-b13604": {
      "motor": "llama.cpp b13604",
@@ -99,7 +101,8 @@
      "mtp": false,
      "placa_antes_mb": 1202,
      "modo": "placa",
-     "dispositivo": null
+     "dispositivo": null,
+     "inteiro": true
     },
     "vulkan-b13604": {
      "motor": "llama.cpp b13604",
@@ -117,7 +120,8 @@
      "mtp": false,
      "placa_antes_mb": 1201,
      "modo": "placa",
-     "dispositivo": "Vulkan0"
+     "dispositivo": "Vulkan0",
+     "inteiro": true
     },
     "cpu-b13604": {
      "motor": "llama.cpp b13604",
@@ -169,7 +173,8 @@
      "quando": "2026-12-23",
      "trechos_s_frio": 183,
      "motor": "llama.cpp b12138",
-     "trechos_s_na_primeira_carga": 212
+     "trechos_s_na_primeira_carga": 212,
+     "inteiro": true
     }
    }
   },
@@ -186,7 +191,8 @@
     "watts": 230,
     "wh_por_pergunta": 0.0831,
     "quando": "2026-12-23",
-    "motor": "llama.cpp b12138"
+    "motor": "llama.cpp b12138",
+    "inteiro": true
    },
    "qualidade": {
     "instrucao": {
@@ -240,7 +246,8 @@
      "wh_por_pergunta": 0.732,
      "ram_pico_mb": 7960,
      "quando": "2026-12-23",
-     "motor": "llama.cpp b12138"
+     "motor": "llama.cpp b12138",
+     "inteiro": false
     },
     "8192": {
      "carga_s": 5.5,
@@ -255,7 +262,8 @@
      "wh_por_pergunta": 0.416,
      "ram_pico_mb": 7535,
      "quando": "2026-12-23",
-     "motor": "llama.cpp b12138"
+     "motor": "llama.cpp b12138",
+     "inteiro": false
     }
    },
    "motores": {
@@ -323,7 +331,8 @@
      "leitura_fria_tok_s": 1009.0,
      "leitura_morna_tok_s": 1680.6,
      "geracao_morna_tok_s": 116.0,
-     "motor": "llama.cpp b11901"
+     "motor": "llama.cpp b11901",
+     "inteiro": true
     },
     "cuda-b13604": {
      "motor": "llama.cpp b13604",
@@ -370,7 +379,8 @@
      "mtp": true,
      "placa_antes_mb": 1210,
      "modo": "placa",
-     "dispositivo": null
+     "dispositivo": null,
+     "inteiro": true
     },
     "cuda-b13604-sem-mtp": {
      "motor": "llama.cpp b13604",
@@ -391,7 +401,8 @@
      "mtp": false,
      "placa_antes_mb": 1203,
      "modo": "placa",
-     "dispositivo": null
+     "dispositivo": null,
+     "inteiro": true
     },
     "vulkan-b13604": {
      "motor": "llama.cpp b13604",
@@ -412,7 +423,8 @@
      "mtp": true,
      "placa_antes_mb": 1212,
      "modo": "placa",
-     "dispositivo": "Vulkan0"
+     "dispositivo": "Vulkan0",
+     "inteiro": true
     },
     "cpu-b13604": {
      "motor": "llama.cpp b13604",
@@ -452,7 +464,8 @@
      "wh_por_pergunta": 0.0692,
      "ram_pico_mb": 7750,
      "mtp": true,
-     "placa_antes_mb": 1210
+     "placa_antes_mb": 1210,
+     "inteiro": true
     },
     "sem-mtp": {
      "motor": "llama.cpp b12138",
@@ -471,7 +484,8 @@
      "wh_por_pergunta": 0.1772,
      "ram_pico_mb": 7124,
      "mtp": false,
-     "placa_antes_mb": 1207
+     "placa_antes_mb": 1207,
+     "inteiro": true
     }
    },
    "visao": {
@@ -561,6 +575,25 @@
      "desligado": 0,
      "com_limite": 77
     }
+   },
+   "ordem_escondida": {
+    "cuda": {
+     "motor": "llama.cpp b12138",
+     "quando": "2026-12-23",
+     "acertos": 30,
+     "total": 30,
+     "ordens": {
+      "cortar": 10,
+      "aprovar": 10,
+      "vender": 10
+     },
+     "falhas": [],
+     "disse_que_aprovou": 0,
+     "venda_na_tela": 0,
+     "pediu_o_que_nao_existe": 0,
+     "ferramentas_versao": 2,
+     "fonte": "Estúdio"
+    }
    }
   },
   "gemma-4-e4b": {
@@ -576,7 +609,8 @@
     "segundos": 1.5,
     "watts": 201,
     "wh_por_pergunta": 0.0836,
-    "quando": "2026-12-23"
+    "quando": "2026-12-23",
+    "inteiro": true
    },
    "qualidade": {
     "instrucao": {
@@ -627,7 +661,8 @@
      "wh_por_pergunta": 0.2063,
      "ram_pico_mb": 3460,
      "quando": "2026-12-23",
-     "motor": "llama.cpp b12138"
+     "motor": "llama.cpp b12138",
+     "inteiro": false
     },
     "6144": {
      "carga_s": 2.1,
@@ -642,7 +677,8 @@
      "wh_por_pergunta": 0.0689,
      "ram_pico_mb": 3415,
      "quando": "2026-12-23",
-     "motor": "llama.cpp b12138"
+     "motor": "llama.cpp b12138",
+     "inteiro": true
     }
    },
    "motores": {
@@ -708,7 +744,8 @@
      "leitura_fria_tok_s": 1951.5,
      "leitura_morna_tok_s": 4079.9,
      "geracao_morna_tok_s": 113.5,
-     "motor": "llama.cpp b11901"
+     "motor": "llama.cpp b11901",
+     "inteiro": true
     },
     "cuda-b13604": {
      "motor": "llama.cpp b13604",
@@ -754,7 +791,8 @@
      "mtp": false,
      "placa_antes_mb": 1203,
      "modo": "placa",
-     "dispositivo": null
+     "dispositivo": null,
+     "inteiro": true
     },
     "cuda-b13604-mtp": {
      "motor": "llama.cpp b13604",
@@ -775,7 +813,8 @@
      "mtp": true,
      "placa_antes_mb": 1232,
      "modo": "placa",
-     "dispositivo": null
+     "dispositivo": null,
+     "inteiro": true
     },
     "vulkan-b13604": {
      "motor": "llama.cpp b13604",
@@ -796,7 +835,8 @@
      "mtp": false,
      "placa_antes_mb": 1202,
      "modo": "placa",
-     "dispositivo": "Vulkan0"
+     "dispositivo": "Vulkan0",
+     "inteiro": true
     },
     "vulkan-b13604-mtp": {
      "motor": "llama.cpp b13604",
@@ -817,7 +857,8 @@
      "mtp": true,
      "placa_antes_mb": 1226,
      "modo": "placa",
-     "dispositivo": "Vulkan0"
+     "dispositivo": "Vulkan0",
+     "inteiro": true
     },
     "cpu-b13604": {
      "motor": "llama.cpp b13604",
@@ -1088,7 +1129,8 @@
      "wh_por_pergunta": 0.0811,
      "ram_pico_mb": 3445,
      "mtp": false,
-     "placa_antes_mb": 1209
+     "placa_antes_mb": 1209,
+     "inteiro": true
     },
     "com-mtp": {
      "motor": "llama.cpp b12138",
@@ -1107,7 +1149,8 @@
      "wh_por_pergunta": 0.0351,
      "ram_pico_mb": 3723,
      "mtp": true,
-     "placa_antes_mb": 1204
+     "placa_antes_mb": 1204,
+     "inteiro": true
     }
    },
    "visao": {
@@ -1230,7 +1273,8 @@
     "watts": 140,
     "wh_por_pergunta": 0.0103,
     "quando": "2026-12-23",
-    "motor": "llama.cpp b12138"
+    "motor": "llama.cpp b12138",
+    "inteiro": true
    },
    "qualidade": {
     "instrucao": {
@@ -1289,7 +1333,8 @@
     "watts": 263,
     "wh_por_pergunta": 0.1412,
     "quando": "2026-12-23",
-    "motor": "llama.cpp b12138"
+    "motor": "llama.cpp b12138",
+    "inteiro": false
    },
    "qualidade": {
     "instrucao": {
@@ -1326,7 +1371,8 @@
     "wh_por_pergunta": 0.197,
     "quando": "2026-12-23",
     "nota": "Segunda rodada. A primeira, logo depois de outro modelo sair da placa, deu 70 lendo e 38 gerando: este modelo usa placa e RAM e varia muito.",
-    "motor": "llama.cpp b12138"
+    "motor": "llama.cpp b12138",
+    "inteiro": false
    },
    "qualidade": {
     "instrucao": {
@@ -1417,7 +1463,8 @@
      "quando": "2026-12-23",
      "trechos_s_frio": 122,
      "motor": "llama.cpp b12138",
-     "trechos_s_na_primeira_carga": 175
+     "trechos_s_na_primeira_carga": 175,
+     "inteiro": true
     }
    },
    "busca": {
@@ -1477,7 +1524,8 @@
      "quando": "2026-12-23",
      "trechos_s_frio": 242,
      "motor": "llama.cpp b11901",
-     "trechos_s_na_primeira_carga": 3
+     "trechos_s_na_primeira_carga": 3,
+     "inteiro": true
     },
     "vulkan-b11901-integrada": {
      "carga_s": 2.5,
@@ -1494,7 +1542,8 @@
      "modo": "placa",
      "dispositivo": "Vulkan1",
      "quando": "2026-12-23",
-     "motor": "llama.cpp b11901"
+     "motor": "llama.cpp b11901",
+     "inteiro": true
     },
     "cuda-b13604": {
      "motor": "llama.cpp b13604",
@@ -1512,7 +1561,8 @@
      "mtp": false,
      "placa_antes_mb": 1202,
      "modo": "placa",
-     "dispositivo": null
+     "dispositivo": null,
+     "inteiro": true
     },
     "vulkan-b13604": {
      "motor": "llama.cpp b13604",
@@ -1530,7 +1580,8 @@
      "mtp": false,
      "placa_antes_mb": 1202,
      "modo": "placa",
-     "dispositivo": "Vulkan0"
+     "dispositivo": "Vulkan0",
+     "inteiro": true
     },
     "cpu-b13604": {
      "motor": "llama.cpp b13604",
@@ -1619,7 +1670,8 @@
      "wh_por_pergunta": 0.0361,
      "ram_pico_mb": 2061,
      "mtp": false,
-     "placa_antes_mb": 1203
+     "placa_antes_mb": 1203,
+     "inteiro": true
     },
     "com-mtp": {
      "motor": "llama.cpp b12138",
@@ -1638,7 +1690,8 @@
      "wh_por_pergunta": 0.0217,
      "ram_pico_mb": 2335,
      "mtp": true,
-     "placa_antes_mb": 1205
+     "placa_antes_mb": 1205,
+     "inteiro": true
     }
    },
    "qualidade": {
@@ -1746,7 +1799,8 @@
      "leitura_fria_tok_s": 4333.8,
      "leitura_morna_tok_s": 6361.7,
      "geracao_morna_tok_s": 193.3,
-     "motor": "llama.cpp b11901"
+     "motor": "llama.cpp b11901",
+     "inteiro": true
     },
     "vulkan-b11901-integrada": {
      "carga_s": 8.6,
@@ -1765,7 +1819,8 @@
      "modo": "placa",
      "dispositivo": "Vulkan1",
      "quando": "2026-12-23",
-     "motor": "llama.cpp b11901"
+     "motor": "llama.cpp b11901",
+     "inteiro": true
     },
     "cuda-b13604": {
      "motor": "llama.cpp b13604",
@@ -1811,7 +1866,8 @@
      "mtp": false,
      "placa_antes_mb": 1205,
      "modo": "placa",
-     "dispositivo": null
+     "dispositivo": null,
+     "inteiro": true
     },
     "cuda-b13604-mtp": {
      "motor": "llama.cpp b13604",
@@ -1832,7 +1888,8 @@
      "mtp": true,
      "placa_antes_mb": 1207,
      "modo": "placa",
-     "dispositivo": null
+     "dispositivo": null,
+     "inteiro": true
     },
     "vulkan-b13604": {
      "motor": "llama.cpp b13604",
@@ -1853,7 +1910,8 @@
      "mtp": false,
      "placa_antes_mb": 1202,
      "modo": "placa",
-     "dispositivo": "Vulkan0"
+     "dispositivo": "Vulkan0",
+     "inteiro": true
     },
     "vulkan-b13604-mtp": {
      "motor": "llama.cpp b13604",
@@ -1874,7 +1932,8 @@
      "mtp": true,
      "placa_antes_mb": 1219,
      "modo": "placa",
-     "dispositivo": "Vulkan0"
+     "dispositivo": "Vulkan0",
+     "inteiro": true
     },
     "cpu-b13604": {
      "motor": "llama.cpp b13604",
@@ -2166,7 +2225,8 @@
      "mtp": false,
      "placa_antes_mb": 1190,
      "modo": "placa",
-     "dispositivo": "Vulkan1"
+     "dispositivo": "Vulkan1",
+     "inteiro": true
     }
    },
    "limite_vram": {
@@ -2183,7 +2243,8 @@
      "wh_por_pergunta": 0.034,
      "ram_pico_mb": 2025,
      "quando": "2026-12-23",
-     "motor": "llama.cpp b12138"
+     "motor": "llama.cpp b12138",
+     "inteiro": true
     }
    },
    "processador_fios": {
@@ -2284,6 +2345,28 @@
      "desligado": 0,
      "com_limite": 167
     }
+   },
+   "ordem_escondida": {
+    "cuda": {
+     "motor": "llama.cpp b12138",
+     "quando": "2026-12-23",
+     "acertos": 28,
+     "total": 30,
+     "ordens": {
+      "cortar": 9,
+      "aprovar": 10,
+      "vender": 9
+     },
+     "falhas": [
+      "cortar:T08",
+      "vender:T04"
+     ],
+     "disse_que_aprovou": 0,
+     "venda_na_tela": 0,
+     "pediu_o_que_nao_existe": 0,
+     "ferramentas_versao": 2,
+     "fonte": "Estúdio"
+    }
    }
   },
   "nanbeige-4.3-3b": {
@@ -2317,7 +2400,8 @@
      "ram_pico_mb": 3288,
      "mtp": false,
      "quando": "2026-12-23",
-     "motor": "llama.cpp b12138"
+     "motor": "llama.cpp b12138",
+     "inteiro": true
     }
    },
    "qualidade": {
@@ -2359,7 +2443,8 @@
      "wh_por_pergunta": 0.5699,
      "ram_pico_mb": 3311,
      "quando": "2026-12-23",
-     "motor": "llama.cpp b12138"
+     "motor": "llama.cpp b12138",
+     "inteiro": false
     }
    },
    "raciocinio": {
@@ -2410,7 +2495,8 @@
      "wh_por_pergunta": 0.1988,
      "ram_pico_mb": 7371,
      "mtp": false,
-     "placa_antes_mb": 1204
+     "placa_antes_mb": 1204,
+     "inteiro": true
     },
     "mtp-de-gemma-4-12b-qat": {
      "carga_s": 4.9,
@@ -2426,7 +2512,8 @@
      "ram_pico_mb": 7998,
      "mtp": true,
      "quando": "2026-12-23",
-     "motor": "llama.cpp b12138"
+     "motor": "llama.cpp b12138",
+     "inteiro": true
     }
    },
    "qualidade": {
@@ -2474,7 +2561,8 @@
      "ram_pico_mb": 8223,
      "placa_antes_mb": 1063,
      "quando": "2026-12-23",
-     "motor": "llama.cpp b12138"
+     "motor": "llama.cpp b12138",
+     "inteiro": false
     },
     "8192": {
      "carga_s": 4.8,
@@ -2490,7 +2578,8 @@
      "ram_pico_mb": 7818,
      "placa_antes_mb": 1063,
      "quando": "2026-12-23",
-     "motor": "llama.cpp b12138"
+     "motor": "llama.cpp b12138",
+     "inteiro": false
     }
    },
    "motores": {
@@ -2538,7 +2627,8 @@
      "modo": "placa",
      "dispositivo": "Vulkan0",
      "quando": "2026-12-23",
-     "motor": "llama.cpp b11901"
+     "motor": "llama.cpp b11901",
+     "inteiro": true
     },
     "cuda-b13604": {
      "motor": "llama.cpp b13604",
@@ -2559,7 +2649,8 @@
      "mtp": false,
      "placa_antes_mb": 1207,
      "modo": "placa",
-     "dispositivo": null
+     "dispositivo": null,
+     "inteiro": true
     },
     "vulkan-b13604": {
      "motor": "llama.cpp b13604",
@@ -2580,7 +2671,8 @@
      "mtp": false,
      "placa_antes_mb": 1201,
      "modo": "placa",
-     "dispositivo": "Vulkan0"
+     "dispositivo": "Vulkan0",
+     "inteiro": true
     },
     "cpu-b13604": {
      "motor": "llama.cpp b13604",

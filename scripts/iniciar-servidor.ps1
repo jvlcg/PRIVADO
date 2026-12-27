@@ -120,7 +120,8 @@ $ajuda = (& $exe --help 2>&1 | Out-String)
 if ($ajuda.Contains('--models-memory-margin')) { $argumentos += @('--models-memory-margin', '1024') }
 # Registro em arquivo, um por partida (logs\servidor-de-modelos-AAAA-MM-DD_HHMMSS.log). A janela so guarda as
 # ultimas 3.000 linhas: com o arquivo, uma queda de madrugada deixa rastro. Na verbosidade padrao o servidor
-# registra tempos e avisos, nunca o texto dos pedidos nem a chave (conferido em 23/12/2026).
+# registra tempos e avisos, nunca a chave. O texto dos pedidos so aparece quando o pedido chega malfeito: a mensagem
+# de erro copia um trecho do JSON quebrado ou do esquema invalido (medido em 26/12/2026).
 if ($ajuda.Contains('--log-file')) {
     New-Item -ItemType Directory -Force -Path $PastaLogs | Out-Null
     $arqLog = Join-Path $PastaLogs ("servidor-de-modelos-{0}.log" -f (Get-Date -Format 'yyyy-MM-dd_HHmmss'))
@@ -142,7 +143,11 @@ if (-not $SemAgente -and $python) {
 if (-not $SemChave) {
     $chaveApi = Chave-Api
     # A chave principal e, se existir, a do Estudio (chave-estudio.ps1): cada uma numa linha.
-    $argumentos += @('--api-key-file', (Chaves-Servidor))
+    $arqChaves = Chaves-Servidor
+    $argumentos += @('--api-key-file', $arqChaves)
+    # Cada modelo aberto escuta tambem numa porta propria, sorteada, e ela atende sem a chave. Passar a chave para la, pela
+    # variavel LLAMA_ARG_API_KEY_FILE, faz o botao Parar da pagina do chat deixar de parar o modelo: o servidor repassa o Parar
+    # sem a chave, e o modelo recusa (medido em 27/12/2026, no b12138 e no b13604). O contrato declara o limite: portas_dos_modelos.
     Info "Chave:   $chaveApi   (o chat pede uma vez; outros programas: campo API key)"
     if (-not $SemNavegador) { try { Set-Clipboard -Value $chaveApi; Info '         ja copiada: cole com Ctrl+V quando o chat pedir.' } catch {} }
 }

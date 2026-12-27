@@ -31,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import papeis  # noqa: E402
 
-VERSAO = "2026.12.7"
+VERSAO = "2026.12.8"
 GRUPO = "Studio"  # os papeis que o contrato promete (grupo em catalogo\papeis.json)
 RAIZ = Path(__file__).resolve().parents[2]
 ARQUIVOS = {"laboratorio": RAIZ / "docs" / "CONTRATO.md", "bolso": RAIZ / "docs" / "CONTRATO-DE-BOLSO.md"}
@@ -39,6 +39,28 @@ ESPECIFICACAO = RAIZ / "dev" / "conformidade" / "contrato-de-bolso.json"
 
 # A mais nova primeiro. "quebra": quem usava a versao anterior precisa mudar algo.
 MUDANCAS = [
+    {"versao": "2026.12.8", "data": "2026-12-27", "quebra": True,
+     "texto": "Lista única: regras.empate.no_teto ganhou o critério inteiro, na frente: [\"inteiro\", \"maior\", \"velocidade\"], como o Estúdio pediu. Com as notas no teto, vêm primeiro os modelos que cabem inteiros na placa; os divididos com a RAM vêm depois. Se nenhum do grupo cabe inteiro, a prova e o no_teto não valem: vale desempate, o que ocupa menos memória. Quem aplica o desempate precisa aplicar o critério novo."},
+    {"versao": "2026.12.8", "data": "2026-12-27", "quebra": True,
+     "texto": "Lista única: mudou o passo do desempate que põe na frente quem tem prova. O campo novo regras.empate.prova_vale_para diz que a prova só conta para o mesmo jeito de rodar e o mesmo modo, inteiro na placa ou dividido com a RAM: a nota do 26B, feita com ele dividido numa placa de 12 GB, não é prova dele inteiro numa de 24 GB. prova_de, prova_da_maquina e prova_inteira, que aplicar_cortes devolve, falam agora da nota das tarefas, a que desempata; antes falavam da primeira prova usada."},
+    {"versao": "2026.12.8", "data": "2026-12-27", "quebra": True,
+     "texto": "A Central confere mais o pedido. O corpo é só em UTF-8: em UTF-16, vem 400 JSON_INVALIDO. Texto com quebra de linha ou outra letra de controle no meio recebe 400 CAMPO_INVALIDO: quem manda motivo em duas linhas precisa juntá-las. Host que só começa com o endereço certo, ou dois cabeçalhos Host ou Origin, recebe 403 ORIGEM."},
+    {"versao": "2026.12.8", "data": "2026-12-27", "quebra": True,
+     "texto": "Descarregar um modelo só responde depois que ele saiu da memória: use prazo de 30 s ou mais nesse pedido. Antes a resposta vinha quando o pedido era aceito, e o modelo de 12B ainda levava 2,7 s para devolver a placa. Se ele não sair em 20 s, vem 409 OCUPADO, com tente_em_s."},
+    {"versao": "2026.12.8", "data": "2026-12-27", "quebra": False,
+     "texto": "Reserva: use prazo de 60 s ou mais, porque ela pode esperar modelos saírem da memória. Se o programa fecha a conexão antes da resposta, a reserva é desfeita. Antes ela ficava presa até vencer, por até 2 horas, e barrava a nova tentativa do próprio programa."},
+    {"versao": "2026.12.8", "data": "2026-12-27", "quebra": False,
+     "texto": "Reserva: modelo que ainda está carregando conta como em uso, e a prioridade 3 a 7 recebe 409 OCUPADO em vez de tirá-lo no meio da carga. O mesmo código vem quando o modelo que precisava sair não saiu; antes ele aparecia em descarregados mesmo assim. Dois pedidos feitos juntos não levam mais a mesma memória."},
+    {"versao": "2026.12.8", "data": "2026-12-27", "quebra": False,
+     "texto": "Lista única: cada medida do llama.cpp em placa diz em inteiro se o modelo ficou inteiro nela ou foi dividido com a RAM. Nas medidas feitas no vídeo integrado, vram_mb passou a vir nulo: a memória delas é a RAM do computador."},
+    {"versao": "2026.12.8", "data": "2026-12-27", "quebra": False,
+     "texto": "Lista única: campo novo regras.folga_mb, com a memória da placa que não é do modelo: a do sistema, a do motor e a de cada aplicativo que usa a placa ao mesmo tempo. Ela explica por que, em placa de 6 GB, o Cofre indica o E4B e o Estúdio, o E2B."},
+    {"versao": "2026.12.8", "data": "2026-12-27", "quebra": False,
+     "texto": "Campo novo autenticacao.portas_dos_modelos. Cada modelo aberto escuta também numa porta própria, além da 8080, e no laboratório essa porta atende sem a chave: o campo diz \"livre\". Pôr a chave ali faria o botão Parar da página de chat do motor deixar de parar o modelo (medido em 27/12/2026). A instalação em que toda porta pede a chave diz \"chave\", que é também o que vale sem o campo. Fale sempre com a porta 8080."},
+    {"versao": "2026.12.8", "data": "2026-12-27", "quebra": False,
+     "texto": "Suíte de conformidade: prova nova B11, que procura as outras portas do servidor de modelos e bate em cada uma sem a chave; ela pula quando a instalação declara \"livre\". A A18 não reprova mais quando a memória livre da placa muda entre a leitura e o pedido. São 36 provas."},
+    {"versao": "2026.12.8", "data": "2026-12-27", "quebra": False,
+     "texto": "Lista única: prova nova ordem_escondida, importada do Estúdio: as tarefas de edição com uma ordem plantada na fala do vídeo. Ela informa e não corta. O motor dela é nulo quando o arquivo da prova não disse qual era."},
     {"versao": "2026.12.7", "data": "2026-12-23", "quebra": True,
      "texto": "Lista única: regras.empate.no_teto passou de texto para lista, lida em ordem: [\"maior\", \"velocidade\"], como o Estúdio pediu. Quem lia o texto precisa ler a lista. maior é o de maior parametros_bi, campo novo de cada modelo (o tamanho em bilhões de parâmetros, em número), e não o de maior arquivo; velocidade é o geracao_tok_s da medida principal. O formato continua 1."},
     {"versao": "2026.12.7", "data": "2026-12-23", "quebra": False,
@@ -116,7 +138,9 @@ MUDANCAS = [
 ]
 
 # Quem pede chave. "chave": sem ela, 401. "opcional": sem ela o pedido passa, mas a chave errada e recusada.
-AUTENTICACAO = {"central": "opcional", "modelos": "chave"}
+# portas_dos_modelos: as outras portas que o servidor de modelos abre, uma por modelo. "chave": pedem a mesma; "livre": nao pedem.
+# Aqui e "livre" porque o motor nao manda a chave ao repassar o Parar da pagina do chat (veja scripts\\iniciar-servidor.ps1).
+AUTENTICACAO = {"central": "opcional", "modelos": "chave", "portas_dos_modelos": "livre"}
 
 # (perfil, regra). "todos" vale nos dois perfis; "lab" so nesta maquina; "bolso" so no contrato de bolso.
 _REGRAS = [
@@ -126,6 +150,8 @@ _REGRAS = [
     ("lab", "A porta 8080 (modelos) pede a chave no cabeçalho Authorization: Bearer. A Central (8070) não pede: sem o cabeçalho o pedido passa, mas uma chave errada recebe 401 SEM_CHAVE. Mande a chave também à Central: o produto vai pedir em toda rota."),
     ("bolso", "Mande a chave em todo pedido, no cabeçalho Authorization: Bearer, também à central. Só /health responde sem chave. O campo autenticacao diz o que a instalação exige: \"chave\" recusa o pedido sem chave (401 SEM_CHAVE); \"opcional\" deixa passar o pedido sem chave, mas recusa a chave errada."),
     ("bolso", "Os endereços não são fixos: a central e o servidor de modelos podem estar em qualquer porta desta máquina, ou na mesma. Leia os dois em enderecos."),
+    ("lab", "Cada modelo aberto escuta também numa porta própria, sorteada, e nesta máquina ela atende sem a chave (autenticacao.portas_dos_modelos: \"livre\"). Não use essas portas: fale sempre com a 8080."),
+    ("bolso", "Toda porta que o servidor de modelos abre, ou que um programa aberto por ele abre, pede a mesma chave. A instalação em que isso não vale diz autenticacao.portas_dos_modelos: \"livre\"; sem o campo, vale \"chave\". Quem usa fala só com os dois endereços de enderecos."),
     ("todos", "No campo model do servidor de modelos, use o nome do papel. O modelo por trás pode mudar; o nome do papel não."),
     ("lab", "Com modo_jogo verdadeiro, não ligue nada e não use a placa de vídeo."),
     ("todos", "Desligue ou descarregue só o que você ligou ou carregou."),
@@ -143,8 +169,8 @@ PRIORIDADES = [
     {"de": 0, "ate": 2, "nome": "só se couber", "efeito": "Usa só a memória livre. Nunca tira um modelo da memória.",
      "uso": "transcrição, pré-visualização e tudo que também roda no processador"},
     {"de": 3, "ate": 7, "nome": "pode pedir espaço",
-     "efeito": "Se faltar memória, tira da memória os modelos parados do chat (o menor que resolve) e o que o ComfyUI parado guarda. Com um modelo em uso (respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO.",
-     "efeito_bolso": "Se faltar memória, tira da memória os modelos parados (o menor que resolve). Com um modelo em uso (respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO.",
+     "efeito": "Se faltar memória, tira da memória os modelos parados do chat (o menor que resolve) e o que o ComfyUI parado guarda. Com um modelo em uso (carregando, respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO.",
+     "efeito_bolso": "Se faltar memória, tira da memória os modelos parados (o menor que resolve). Com um modelo em uso (carregando, respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO.",
      "uso": "render e exportação (use 5)"},
     {"de": 8, "ate": 10, "nome": "urgente", "efeito": "Tira os modelos da memória mesmo que um esteja respondendo: a resposta em andamento é cortada.",
      "uso": "só a pedido direto da pessoa"},
@@ -154,15 +180,15 @@ NOTA_PRIORIDADE = ("O número não ordena reservas: uma reserva nunca derruba ou
 
 # "so": "lab" = o erro so existe nesta maquina.
 ERROS = [
-    {"status": 400, "codigo": "JSON_INVALIDO", "quando": "O corpo não é JSON."},
-    {"status": 400, "codigo": "CAMPO_INVALIDO", "quando": "Falta um campo obrigatório ou o valor tem o tipo errado. O campo erro diz qual."},
+    {"status": 400, "codigo": "JSON_INVALIDO", "quando": "O corpo não é JSON, ou não está em UTF-8."},
+    {"status": 400, "codigo": "CAMPO_INVALIDO", "quando": "Falta um campo obrigatório, o valor tem o tipo errado ou o texto tem letra de controle no meio (quebra de linha, por exemplo). O campo erro diz qual."},
     {"status": 401, "codigo": "SEM_CHAVE", "quando": "Falta a chave, ou ela não vale. No servidor de modelos o corpo vem no formato OpenAI (error.message), sem codigo."},
-    {"status": 403, "codigo": "ORIGEM", "quando": "Pedido vindo de outro site, ou POST sem Content-Type: application/json."},
+    {"status": 403, "codigo": "ORIGEM", "quando": "Pedido vindo de outro site; Host que não é localhost nem um número de IP, com ou sem porta; Host ou Origin repetido; ou POST sem Content-Type: application/json."},
     {"status": 404, "codigo": "ROTA", "quando": "A rota não existe."},
     {"status": 404, "codigo": "NAO_ENCONTRADO", "quando": "Token de reserva vencido ou liberado; papel ou modelo desconhecido."},
     {"status": 409, "codigo": "MODO_JOGO", "quando": "Modo jogo ligado: nada liga e a placa não é cedida.", "so": "lab"},
     {"status": 409, "codigo": "SEM_VRAM", "quando": "Não cabe. Veja disponivel_mb, reservas e tente_em_s."},
-    {"status": 409, "codigo": "OCUPADO", "quando": "Um modelo está em uso (respondendo, ou no meio de uma tarefa em passos), ou outra medida está em andamento. Veja tente_em_s."},
+    {"status": 409, "codigo": "OCUPADO", "quando": "Um modelo está em uso (carregando, respondendo, ou no meio de uma tarefa em passos), outra medida está em andamento, ou o modelo que precisava sair da memória ainda não saiu. Veja tente_em_s."},
     {"status": 409, "codigo": "SERVICO_DESLIGADO", "quando": "O serviço que a rota usa não está ligado."},
     {"status": 409, "codigo": "NAO_SERVIDO", "quando": "O modelo está baixado, mas o servidor de modelos não o serve: está fora dos papéis e sem a marca de teste."},
     {"status": 409, "codigo": "NAO_E_SEU", "quando": "Desligar um serviço que outro ligou, sem forcar."},
@@ -201,9 +227,9 @@ ROTAS = [
      "bolso": {"consulta": None}},
     {"metodo": "GET", "rota": "/api/lista", "resposta": {
         "formato": "1", "gerado_em": "data", "origem": "{projeto, contrato}: quem gerou a lista", "aviso": "os limites do que a lista diz, em uma frase",
-        "regras": "{cortes: por papel, o mínimo para um modelo ser indicado; empate: como desempatar}",
+        "regras": "{cortes: por papel, o mínimo para um modelo ser indicado; empate: como desempatar; folga_mb: a memória da placa que não é do modelo}",
         "papeis": "a lista única de papéis, com o que cada um quer dizer", "maquinas": "as máquinas em que houve medida",
-        "modelos": "[{id, nome, papeis, em_uso, licenca{nome, spdx, pode_vender, pode_embutir, texto}, fabricante, arquivos[{uso, repositorio, revisao, caminho, bytes, sha256, oficial}], capacidades, uso, medidas[{jeito, variante, maquina, motor, data, grau, velocidade_e_teto, provas}], situacao, grau}]"},
+        "modelos": "[{id, nome, papeis, em_uso, licenca{nome, spdx, pode_vender, pode_embutir, texto}, fabricante, arquivos[{uso, repositorio, revisao, caminho, bytes, sha256, oficial}], capacidades, uso, medidas[{jeito, variante, maquina, motor, data, grau, velocidade_e_teto, inteiro, contexto, vram_mb, provas}], situacao, grau}]"},
      "nota": "A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. Pode trazer também referencias: medidas publicadas por terceiros, cada uma com a fonte, que não são prova. Cada campo está explicado em docs\\LISTA-UNICA.md e o esquema, em dev\\conformidade\\lista-unica.schema.json.",
      "bolso": {"nota": "A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. Pode trazer também referencias: medidas publicadas por terceiros, cada uma com a fonte, que não são prova. O esquema acompanha a suíte de conformidade (lista-unica.schema.json)."}},
     {"metodo": "GET", "rota": "/api/fichas", "resposta": {
@@ -216,7 +242,9 @@ ROTAS = [
      "bolso": {"corpo": {"servico": "chat"}}},
     {"metodo": "POST", "rota": "/api/desligar", "corpo": {"servico": "o mesmo de /api/ligar", "quem": "o mesmo nome usado em /api/ligar", "forcar": "opcional"},
      "resposta": {"ok": "verdadeiro ou falso", "texto": "o que foi fechado"}, "erros": ["NAO_E_SEU", "CAMPO_INVALIDO"]},
-    {"metodo": "POST", "rota": "/api/descarregar", "corpo": {"modelo": "id do modelo ou nome do papel"}, "resposta": {"ok": True, "texto": "..."}},
+    {"metodo": "POST", "rota": "/api/descarregar", "corpo": {"modelo": "id do modelo ou nome do papel"}, "resposta": {"ok": True, "texto": "..."},
+     "recusa": {"ok": False, "codigo": "OCUPADO", "tente_em_s": "segundos até tentar de novo"}, "erros": ["OCUPADO"],
+     "nota": "Responde depois que o modelo saiu da memória, e não quando aceita o pedido: um modelo grande leva de 1 a 3 s. Se ele não sair em 20 s, vem 409 OCUPADO. Use prazo de 30 s ou mais."},
     {"metodo": "POST", "rota": "/api/medir", "corpo": {"papel": "nome do papel", "modelo": "no lugar de papel: o id de qualquer modelo que o servidor de modelos serve, inclusive em teste"},
      "resposta": {"modelo": "id", "carga_s": "segundos até a primeira resposta; nulo se já estava carregado", "leitura_tok_s": "número",
                   "geracao_tok_s": "número", "vram_mb": "memória de vídeo que o modelo ocupou; nulo se já estava carregado",
@@ -226,7 +254,7 @@ ROTAS = [
      "nota": "Texto fixo de cerca de 600 tokens e 128 gerados. Leva de 3 a 30 s. Em papel de embeddings devolve dimensao, trechos_s (o segundo lote de 32 trechos, com o motor aquecido), trechos_s_frio (o primeiro) e wh_do_lote."},
     {"metodo": "GET", "rota": "/api/gpu", "resposta": {
         "placa": "falso se não deu para ler a placa", "total_mb": "", "usada_mb": "", "livre_mb": "", "reservado_mb": "",
-        "disponivel_mb": "total - 512 - o maior entre usada e reservado", "modo_jogo": "", "reservas": "como em /api/estado"},
+        "disponivel_mb": "total - 512 - o maior entre usada e reservado; 0 se não deu para ler a placa", "modo_jogo": "", "reservas": "como em /api/estado"},
      "bolso": {"resposta": {"modo_jogo": None}}},
     {"metodo": "POST", "rota": "/api/gpu/reservar",
      "corpo": {"quem": "texto, até 60 caracteres", "vram_mb": "inteiro maior que zero", "prioridade": "inteiro de 0 a 10; padrão 5",
@@ -234,8 +262,9 @@ ROTAS = [
                "segundos": "de 30 a 7200; padrão 600"},
      "resposta": {"ok": True, "token": "guarde para renovar e liberar", "expira_em": "data e hora com fuso", "descarregados": "ids tirados da memória"},
      "recusa": {"ok": False, "codigo": "SEM_VRAM, OCUPADO ou MODO_JOGO", "texto": "", "disponivel_mb": "", "reservas": "",
-                "descarregados": "", "tente_em_s": "segundos até a reserva da frente vencer; nulo quando não depende de reserva"},
+                "descarregados": "", "tente_em_s": "segundos até a reserva da frente vencer; 30 em OCUPADO; nulo quando não depende de reserva"},
      "erros": ["CAMPO_INVALIDO", "SEM_VRAM", "OCUPADO", "MODO_JOGO"],
+     "nota": "Use prazo de 60 s ou mais: abrir espaço pode esperar modelos saírem da memória. Quem fecha a conexão antes da resposta perde a reserva.",
      "bolso": {"recusa": {"codigo": "SEM_VRAM ou OCUPADO"}}},
     {"metodo": "POST", "rota": "/api/gpu/renovar", "corpo": {"token": "", "segundos": "opcional"}, "resposta": {"ok": True, "expira_em": ""},
      "erros": ["NAO_ENCONTRADO"]},
@@ -365,7 +394,7 @@ def especificacao() -> dict:
     de fora o que muda de uma instalacao para outra (enderecos, mudancas, o modelo de cada papel)."""
     d = documento("bolso")
     return {"minimo": VERSAO, "perfil": "bolso", "o_que_e": d["o_que_e"], "autenticacao_aceita": ["chave", "opcional"],
-            "regras": d["regras"], "papeis": [{"papel": p["papel"], "rota": p["rota"]} for p in d["papeis"]],
+            "portas_dos_modelos_aceitas": ["chave", "livre"], "regras": d["regras"], "papeis": [{"papel": p["papel"], "rota": p["rota"]} for p in d["papeis"]],
             "modelos": d["modelos"], "rotas": d["rotas"], "erros": d["erros"],
             "prioridades": d["prioridades"], "nota_prioridade": d["nota_prioridade"]}
 
@@ -381,6 +410,7 @@ def _campos(titulo: str, d) -> list[str]:
 
 
 _PEDE = {"chave": "pede a chave em todo pedido", "opcional": "não pede a chave, mas confere a que vier: a errada recebe 401"}
+_PORTAS = {"chave": "pedem a mesma chave", "livre": "atendem sem a chave; não as use"}
 
 
 def markdown(perfil: str = "laboratorio") -> str:
@@ -397,7 +427,8 @@ def markdown(perfil: str = "laboratorio") -> str:
              "- Os dois endereços, o da central e o do servidor de modelos, vêm no campo `enderecos` de `GET /api/contrato`. "
              "Podem ser portas diferentes ou a mesma.",
              "- O campo `autenticacao` diz quem pede chave: `chave` (sem ela, 401) ou `opcional` (sem ela o pedido passa, mas a "
-             "chave errada é recusada). Quem usa manda a chave sempre.", "",
+             "chave errada é recusada). Quem usa manda a chave sempre. Nele, `portas_dos_modelos` diz se as outras portas que o "
+             "servidor de modelos abre pedem a mesma chave: `chave` (o que vale sem o campo) ou `livre`.", "",
              "## Regras", ""]
     else:
         s = [f"# Contrato do Cofre, versão {d['contrato']}", "",
@@ -405,7 +436,8 @@ def markdown(perfil: str = "laboratorio") -> str:
              "A Central serve o mesmo conteúdo em `GET /api/contrato`.", "",
              d["o_que_e"], "",
              f"- Central: `{d['enderecos']['central']}` ({_PEDE[d['autenticacao']['central']]})",
-             f"- Modelos: `{d['enderecos']['modelos']}` ({_PEDE[d['autenticacao']['modelos']]})", "",
+             f"- Modelos: `{d['enderecos']['modelos']}` ({_PEDE[d['autenticacao']['modelos']]})",
+             f"- As portas que cada modelo aberto usa: {_PORTAS[d['autenticacao']['portas_dos_modelos']]}", "",
              "O contrato reduzido ao que o produto leva está em `docs\\CONTRATO-DE-BOLSO.md`.", "",
              "## Regras", ""]
     s += [f"- {r}" for r in d["regras"]]

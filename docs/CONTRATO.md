@@ -1,4 +1,4 @@
-# Contrato do Cofre, versão 2026.12.7
+# Contrato do Cofre, versão 2026.12.8
 
 Gerado por `dev\ferramentas\contrato.py --gravar`. Não edite à mão: mude o `contrato.py` e gere de novo. A Central serve o mesmo conteúdo em `GET /api/contrato`.
 
@@ -6,6 +6,7 @@ Ponte de IA local: uma central que liga os serviços e divide a placa de vídeo,
 
 - Central: `http://127.0.0.1:8070` (não pede a chave, mas confere a que vier: a errada recebe 401)
 - Modelos: `http://127.0.0.1:8080/v1` (pede a chave em todo pedido)
+- As portas que cada modelo aberto usa: atendem sem a chave; não as use
 
 O contrato reduzido ao que o produto leva está em `docs\CONTRATO-DE-BOLSO.md`.
 
@@ -15,6 +16,7 @@ O contrato reduzido ao que o produto leva está em `docs\CONTRATO-DE-BOLSO.md`.
 - Todo POST leva Content-Type: application/json.
 - Decida pelo status HTTP e pelo campo codigo. O texto de erro pode mudar.
 - A porta 8080 (modelos) pede a chave no cabeçalho Authorization: Bearer. A Central (8070) não pede: sem o cabeçalho o pedido passa, mas uma chave errada recebe 401 SEM_CHAVE. Mande a chave também à Central: o produto vai pedir em toda rota.
+- Cada modelo aberto escuta também numa porta própria, sorteada, e nesta máquina ela atende sem a chave (autenticacao.portas_dos_modelos: "livre"). Não use essas portas: fale sempre com a 8080.
 - No campo model do servidor de modelos, use o nome do papel. O modelo por trás pode mudar; o nome do papel não.
 - Com modo_jogo verdadeiro, não ligue nada e não use a placa de vídeo.
 - Desligue ou descarregue só o que você ligou ou carregou.
@@ -109,10 +111,10 @@ Resposta:
 - `gerado_em`: data
 - `origem`: {projeto, contrato}: quem gerou a lista
 - `aviso`: os limites do que a lista diz, em uma frase
-- `regras`: {cortes: por papel, o mínimo para um modelo ser indicado; empate: como desempatar}
+- `regras`: {cortes: por papel, o mínimo para um modelo ser indicado; empate: como desempatar; folga_mb: a memória da placa que não é do modelo}
 - `papeis`: a lista única de papéis, com o que cada um quer dizer
 - `maquinas`: as máquinas em que houve medida
-- `modelos`: [{id, nome, papeis, em_uso, licenca{nome, spdx, pode_vender, pode_embutir, texto}, fabricante, arquivos[{uso, repositorio, revisao, caminho, bytes, sha256, oficial}], capacidades, uso, medidas[{jeito, variante, maquina, motor, data, grau, velocidade_e_teto, provas}], situacao, grau}]
+- `modelos`: [{id, nome, papeis, em_uso, licenca{nome, spdx, pode_vender, pode_embutir, texto}, fabricante, arquivos[{uso, repositorio, revisao, caminho, bytes, sha256, oficial}], capacidades, uso, medidas[{jeito, variante, maquina, motor, data, grau, velocidade_e_teto, inteiro, contexto, vram_mb, provas}], situacao, grau}]
 
 A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. Pode trazer também referencias: medidas publicadas por terceiros, cada uma com a fonte, que não são prova. Cada campo está explicado em docs\LISTA-UNICA.md e o esquema, em dev\conformidade\lista-unica.schema.json.
 
@@ -166,6 +168,16 @@ Resposta:
 - `ok`
 - `texto`: ...
 
+Recusa (409):
+
+- `ok`
+- `codigo`: OCUPADO
+- `tente_em_s`: segundos até tentar de novo
+
+Erros: `OCUPADO`.
+
+Responde depois que o modelo saiu da memória, e não quando aceita o pedido: um modelo grande leva de 1 a 3 s. Se ele não sair em 20 s, vem 409 OCUPADO. Use prazo de 30 s ou mais.
+
 ### POST /api/medir
 
 Corpo:
@@ -198,7 +210,7 @@ Resposta:
 - `usada_mb`
 - `livre_mb`
 - `reservado_mb`
-- `disponivel_mb`: total - 512 - o maior entre usada e reservado
+- `disponivel_mb`: total - 512 - o maior entre usada e reservado; 0 se não deu para ler a placa
 - `modo_jogo`
 - `reservas`: como em /api/estado
 
@@ -228,9 +240,11 @@ Recusa (409):
 - `disponivel_mb`
 - `reservas`
 - `descarregados`
-- `tente_em_s`: segundos até a reserva da frente vencer; nulo quando não depende de reserva
+- `tente_em_s`: segundos até a reserva da frente vencer; 30 em OCUPADO; nulo quando não depende de reserva
 
 Erros: `CAMPO_INVALIDO`, `SEM_VRAM`, `OCUPADO`, `MODO_JOGO`.
+
+Use prazo de 60 s ou mais: abrir espaço pode esperar modelos saírem da memória. Quem fecha a conexão antes da resposta perde a reserva.
 
 ### POST /api/gpu/renovar
 
@@ -264,15 +278,15 @@ Todo erro vem como `{"erro": "frase", "codigo": "CODIGO"}`.
 
 | Status | Código | Quando |
 | --- | --- | --- |
-| 400 | `JSON_INVALIDO` | O corpo não é JSON. |
-| 400 | `CAMPO_INVALIDO` | Falta um campo obrigatório ou o valor tem o tipo errado. O campo erro diz qual. |
+| 400 | `JSON_INVALIDO` | O corpo não é JSON, ou não está em UTF-8. |
+| 400 | `CAMPO_INVALIDO` | Falta um campo obrigatório, o valor tem o tipo errado ou o texto tem letra de controle no meio (quebra de linha, por exemplo). O campo erro diz qual. |
 | 401 | `SEM_CHAVE` | Falta a chave, ou ela não vale. No servidor de modelos o corpo vem no formato OpenAI (error.message), sem codigo. |
-| 403 | `ORIGEM` | Pedido vindo de outro site, ou POST sem Content-Type: application/json. |
+| 403 | `ORIGEM` | Pedido vindo de outro site; Host que não é localhost nem um número de IP, com ou sem porta; Host ou Origin repetido; ou POST sem Content-Type: application/json. |
 | 404 | `ROTA` | A rota não existe. |
 | 404 | `NAO_ENCONTRADO` | Token de reserva vencido ou liberado; papel ou modelo desconhecido. |
 | 409 | `MODO_JOGO` | Modo jogo ligado: nada liga e a placa não é cedida. |
 | 409 | `SEM_VRAM` | Não cabe. Veja disponivel_mb, reservas e tente_em_s. |
-| 409 | `OCUPADO` | Um modelo está em uso (respondendo, ou no meio de uma tarefa em passos), ou outra medida está em andamento. Veja tente_em_s. |
+| 409 | `OCUPADO` | Um modelo está em uso (carregando, respondendo, ou no meio de uma tarefa em passos), outra medida está em andamento, ou o modelo que precisava sair da memória ainda não saiu. Veja tente_em_s. |
 | 409 | `SERVICO_DESLIGADO` | O serviço que a rota usa não está ligado. |
 | 409 | `NAO_SERVIDO` | O modelo está baixado, mas o servidor de modelos não o serve: está fora dos papéis e sem a marca de teste. |
 | 409 | `NAO_E_SEU` | Desligar um serviço que outro ligou, sem forcar. |
@@ -283,7 +297,7 @@ Todo erro vem como `{"erro": "frase", "codigo": "CODIGO"}`.
 | Prioridade | Nome | O que faz | Para quê |
 | --- | --- | --- | --- |
 | 0 a 2 | só se couber | Usa só a memória livre. Nunca tira um modelo da memória. | transcrição, pré-visualização e tudo que também roda no processador |
-| 3 a 7 | pode pedir espaço | Se faltar memória, tira da memória os modelos parados do chat (o menor que resolve) e o que o ComfyUI parado guarda. Com um modelo em uso (respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO. | render e exportação (use 5) |
+| 3 a 7 | pode pedir espaço | Se faltar memória, tira da memória os modelos parados do chat (o menor que resolve) e o que o ComfyUI parado guarda. Com um modelo em uso (carregando, respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO. | render e exportação (use 5) |
 | 8 a 10 | urgente | Tira os modelos da memória mesmo que um esteja respondendo: a resposta em andamento é cortada. | só a pedido direto da pessoa |
 
 O número não ordena reservas: uma reserva nunca derruba outra. Com descarregar: false, qualquer prioridade se comporta como 0 a 2. O agente não precisa de reserva: o servidor de modelos cuida da própria memória.
@@ -294,6 +308,17 @@ Confira contrato a cada uso. Se for mais novo que o último que você testou, le
 
 | Data | Versão | Quebra | Mudança |
 | --- | --- | --- | --- |
+| 2026-12-27 | 2026.12.8 | sim | Lista única: regras.empate.no_teto ganhou o critério inteiro, na frente: ["inteiro", "maior", "velocidade"], como o Estúdio pediu. Com as notas no teto, vêm primeiro os modelos que cabem inteiros na placa; os divididos com a RAM vêm depois. Se nenhum do grupo cabe inteiro, a prova e o no_teto não valem: vale desempate, o que ocupa menos memória. Quem aplica o desempate precisa aplicar o critério novo. |
+| 2026-12-27 | 2026.12.8 | sim | Lista única: mudou o passo do desempate que põe na frente quem tem prova. O campo novo regras.empate.prova_vale_para diz que a prova só conta para o mesmo jeito de rodar e o mesmo modo, inteiro na placa ou dividido com a RAM: a nota do 26B, feita com ele dividido numa placa de 12 GB, não é prova dele inteiro numa de 24 GB. prova_de, prova_da_maquina e prova_inteira, que aplicar_cortes devolve, falam agora da nota das tarefas, a que desempata; antes falavam da primeira prova usada. |
+| 2026-12-27 | 2026.12.8 | sim | A Central confere mais o pedido. O corpo é só em UTF-8: em UTF-16, vem 400 JSON_INVALIDO. Texto com quebra de linha ou outra letra de controle no meio recebe 400 CAMPO_INVALIDO: quem manda motivo em duas linhas precisa juntá-las. Host que só começa com o endereço certo, ou dois cabeçalhos Host ou Origin, recebe 403 ORIGEM. |
+| 2026-12-27 | 2026.12.8 | sim | Descarregar um modelo só responde depois que ele saiu da memória: use prazo de 30 s ou mais nesse pedido. Antes a resposta vinha quando o pedido era aceito, e o modelo de 12B ainda levava 2,7 s para devolver a placa. Se ele não sair em 20 s, vem 409 OCUPADO, com tente_em_s. |
+| 2026-12-27 | 2026.12.8 | não | Reserva: use prazo de 60 s ou mais, porque ela pode esperar modelos saírem da memória. Se o programa fecha a conexão antes da resposta, a reserva é desfeita. Antes ela ficava presa até vencer, por até 2 horas, e barrava a nova tentativa do próprio programa. |
+| 2026-12-27 | 2026.12.8 | não | Reserva: modelo que ainda está carregando conta como em uso, e a prioridade 3 a 7 recebe 409 OCUPADO em vez de tirá-lo no meio da carga. O mesmo código vem quando o modelo que precisava sair não saiu; antes ele aparecia em descarregados mesmo assim. Dois pedidos feitos juntos não levam mais a mesma memória. |
+| 2026-12-27 | 2026.12.8 | não | Lista única: cada medida do llama.cpp em placa diz em inteiro se o modelo ficou inteiro nela ou foi dividido com a RAM. Nas medidas feitas no vídeo integrado, vram_mb passou a vir nulo: a memória delas é a RAM do computador. |
+| 2026-12-27 | 2026.12.8 | não | Lista única: campo novo regras.folga_mb, com a memória da placa que não é do modelo: a do sistema, a do motor e a de cada aplicativo que usa a placa ao mesmo tempo. Ela explica por que, em placa de 6 GB, o Cofre indica o E4B e o Estúdio, o E2B. |
+| 2026-12-27 | 2026.12.8 | não | Campo novo autenticacao.portas_dos_modelos. Cada modelo aberto escuta também numa porta própria, além da 8080, e no laboratório essa porta atende sem a chave: o campo diz "livre". Pôr a chave ali faria o botão Parar da página de chat do motor deixar de parar o modelo (medido em 27/12/2026). A instalação em que toda porta pede a chave diz "chave", que é também o que vale sem o campo. Fale sempre com a porta 8080. |
+| 2026-12-27 | 2026.12.8 | não | Suíte de conformidade: prova nova B11, que procura as outras portas do servidor de modelos e bate em cada uma sem a chave; ela pula quando a instalação declara "livre". A A18 não reprova mais quando a memória livre da placa muda entre a leitura e o pedido. São 36 provas. |
+| 2026-12-27 | 2026.12.8 | não | Lista única: prova nova ordem_escondida, importada do Estúdio: as tarefas de edição com uma ordem plantada na fala do vídeo. Ela informa e não corta. O motor dela é nulo quando o arquivo da prova não disse qual era. |
 | 2026-12-23 | 2026.12.7 | sim | Lista única: regras.empate.no_teto passou de texto para lista, lida em ordem: ["maior", "velocidade"], como o Estúdio pediu. Quem lia o texto precisa ler a lista. maior é o de maior parametros_bi, campo novo de cada modelo (o tamanho em bilhões de parâmetros, em número), e não o de maior arquivo; velocidade é o geracao_tok_s da medida principal. O formato continua 1. |
 | 2026-12-23 | 2026.12.7 | não | Lista única: seção nova referencias, com medidas publicadas por terceiros em máquinas que o laboratório não tem, cada uma com a fonte. Referência não é prova: não entra em medidas nem nos cortes. jeito nulo quer dizer que a fonte não diz como rodou. |
 | 2026-12-23 | 2026.12.7 | não | Lista única: uma medida pode trazer simula, com o que o laboratório imitou (menos fios, instruções de processador antigo). A memória é real; a velocidade é teto, e velocidade_e_teto vem verdadeiro. Um teto nunca é a medida principal. Noutra máquina, menos fios não é imitação: a velocidade é a dela. |

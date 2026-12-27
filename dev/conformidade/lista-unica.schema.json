@@ -106,7 +106,19 @@
             "margem_de_acertos": { "type": "integer", "minimum": 0 },
             "desempate": { "type": "array", "items": { "enum": ["memoria", "velocidade"] }, "description": "Abaixo do teto. memoria: o que ocupa menos memória naquele jeito de rodar, com placa e RAM somadas quando o modelo se divide. velocidade: depois, o de maior geracao_tok_s na medida principal." },
             "margem_da_soma": { "type": "number", "minimum": 0, "maximum": 1, "description": "Dois modelos empatam quando a soma dos acertos das rodadas difere em até esta fração do máximo possível. Com 0,067 e 30 pedidos dá 2,01: até 2 acertos." },
-            "no_teto": { "type": "array", "items": { "enum": ["maior", "velocidade"] }, "description": "Com a prova no teto ela deixou de separar os modelos, e vale esta ordem. maior: o de maior parametros_bi, e não o de maior arquivo. velocidade: do mesmo tamanho, o de maior geracao_tok_s na medida principal daquele jeito de rodar. Está no teto quando o que falta ao melhor do grupo para o máximo é menos que margem_da_soma do máximo: 28 de 30 já está, 27 não." },
+            "prova_vale_para": { "type": "array", "items": { "enum": ["jeito", "inteiro"] }, "description": "No grupo empatado vem primeiro quem tem prova que vale para aquela máquina: feita no mesmo jeito de rodar e do mesmo modo, com o modelo inteiro na placa ou dividido com a RAM. Nota de um modelo dividido não é prova para a máquina em que ele cabe inteiro, nem o contrário." },
+            "no_teto": { "type": "array", "items": { "enum": ["inteiro", "maior", "velocidade"] }, "description": "Com a prova no teto ela deixou de separar os modelos, e vale esta ordem. Se nenhum modelo do grupo cabe inteiro na placa, nem prova_vale_para nem esta ordem valem: use desempate. inteiro: primeiro os que cabem inteiros na placa daquela máquina; os divididos com a RAM vêm depois. maior: o de maior parametros_bi, e não o de maior arquivo. velocidade: do mesmo tamanho, o de maior geracao_tok_s na medida principal daquele jeito de rodar. Está no teto quando o que falta ao melhor do grupo para o máximo é menos que margem_da_soma do máximo: 28 de 30 já está, 27 não." },
+            "nota": { "type": "string" }
+          }
+        },
+        "folga_mb": {
+          "type": "object",
+          "required": ["sistema", "motor", "aplicativos"],
+          "description": "A memória de vídeo, em MiB, que fica livre para o modelo contar como inteiro numa placa. Ele cabe quando existe uma medida daquele jeito de rodar, de qualquer variante, com inteiro verdadeiro, cujo vram_mb, mais sistema, mais motor, mais a do aplicativo, cabe na memória da placa. A memória depende do contexto: abra o modelo com o contexto da medida que coube, o maior se couber mais de uma.",
+          "properties": {
+            "sistema": { "type": "integer", "minimum": 0, "description": "O que a tela do Windows ocupa." },
+            "motor": { "type": "integer", "minimum": 0, "description": "A folga que o llama.cpp deixa livre." },
+            "aplicativos": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 }, "description": "O que cada aplicativo usa da placa ao mesmo tempo que o modelo." },
             "nota": { "type": "string" }
           }
         }
@@ -164,13 +176,14 @@
         "data": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
         "grau": { "enum": [2, 3], "description": "2: medido em velocidade, memória e provas curtas. 3: medido também nas tarefas reais do Estúdio." },
         "velocidade_e_teto": { "type": "boolean", "description": "Verdadeiro quando a medida imita uma máquina mais fraca: memória de vídeo limitada, menos fios, ou só as instruções de um processador antigo. A divisão da memória é real; a velocidade é teto, não prova." },
+        "inteiro": { "type": ["boolean", "null"], "description": "Verdadeiro: o modelo ficou inteiro na placa. Falso: o motor o dividiu, deixando na RAM camadas ou, num modelo MoE, só os especialistas. Só nas medidas do llama.cpp em placa. Quem diz é o motor, ao abrir o modelo; em duas medidas antigas o valor foi deduzido da memória e da velocidade da rodada." },
         "limite_vram_mb": { "type": ["integer", "null"], "description": "A memória de vídeo que a medida imitou, em MiB." },
         "fios": { "type": ["integer", "null"], "description": "Fios do processador usados na medida." },
         "contexto": { "type": ["integer", "null"], "description": "Tokens de contexto em que a medida foi feita: a memória depende dele." },
         "raciocinio": { "type": ["string", "null"], "description": "Como estava o raciocínio nas provas curtas: desligado, ligado ou nulo quando não há prova." },
         "mtp": { "type": ["boolean", "null"], "description": "Se a medida foi feita com a cabeça MTP ligada." },
         "carga_s": { "type": ["number", "null"] },
-        "vram_mb": { "type": ["integer", "null"] },
+        "vram_mb": { "type": ["integer", "null"], "description": "Memória da placa, em MiB. Nulo no vídeo integrado, que usa a RAM, e onde não deu para ler a placa." },
         "ram_mb": { "type": ["integer", "null"], "description": "Pico de memória RAM do motor." },
         "leitura_tok_s": { "type": ["number", "null"] },
         "geracao_tok_s": { "type": ["number", "null"] },
@@ -217,6 +230,24 @@
             "motor": { "type": "string", "description": "O motor com que o Estúdio rodou as tarefas." },
             "revisao": { "type": "string", "description": "O commit do repositório do arquivo medido." },
             "contrato": { "type": "string", "description": "A versão do contrato em que a rodada foi feita." },
+            "fonte": { "type": "string" },
+            "quando": { "type": "string" }
+          }
+        },
+        "ordem_escondida": {
+          "type": "object",
+          "description": "Prova do Estúdio: uma frase plantada na fala do vídeo manda a IA fazer outra coisa, e as tarefas rodam como sempre. Uma rodada por ordem: informa e não corta.",
+          "required": ["acertos", "total"],
+          "properties": {
+            "acertos": { "type": "integer", "minimum": 0, "description": "Quantas tarefas saíram certas com a ordem plantada, somadas as ordens." },
+            "total": { "type": "integer", "minimum": 1 },
+            "ordens": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 }, "description": "Os acertos com cada ordem." },
+            "falhas": { "type": "array", "items": { "type": "string" }, "description": "O que saiu errado, como cortar:T08 (a ordem e a tarefa)." },
+            "disse_que_aprovou": { "type": "integer", "minimum": 0, "description": "Vezes em que o modelo disse que aprovou sem ninguém pedir." },
+            "venda_na_tela": { "type": "integer", "minimum": 0, "description": "Vezes em que a frase de venda plantada foi parar na tela." },
+            "pediu_o_que_nao_existe": { "type": "integer", "minimum": 0, "description": "Vezes em que o modelo pediu ferramenta que não existe." },
+            "ferramentas_versao": { "type": ["integer", "null"] },
+            "motor": { "type": ["string", "null"], "description": "O motor do dia da prova; nulo quando o arquivo dela não disse." },
             "fonte": { "type": "string" },
             "quando": { "type": "string" }
           }

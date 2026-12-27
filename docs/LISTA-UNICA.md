@@ -5,7 +5,7 @@ Um arquivo só para o Cofre e o Estúdio. Ele diz, de cada modelo baixado: a lic
 - **Onde está:** a Central entrega em `GET /api/lista`. Um retrato em arquivo vai para a ponte junto de cada relatório.
 - **Quem gera:** `dev\ferramentas\lista.py`, a partir de `catalogo\modelos.json` (o catálogo e os cortes), `estado.json` (o que foi baixado, com o SHA-256), `medidas.json` (as medidas daqui), `medidas-APELIDO.json` (as de cada outra máquina medida), `referencias.json` (as medidas publicadas por terceiros) e `papeis.json` (quem ocupa cada papel).
 - **Esquema:** `dev\conformidade\lista-unica.schema.json` (JSON Schema). `lista.py --validar arquivo.json` confere um arquivo.
-- **Regra de leitura:** ignore os campos que você não conhece. O número do formato só muda quando muda um campo obrigatório (os `required` do esquema). Um campo opcional pode mudar de tipo com o mesmo número: confira a versão em `origem.contrato` e as mudanças do contrato marcadas com quebra. Foi o caso de `no_teto`, que era texto até a versão 2026.12.6.
+- **Regra de leitura:** ignore os campos que você não conhece. O número do formato só muda quando muda um campo obrigatório (os `required` do esquema). Um campo opcional pode mudar de tipo com o mesmo número: confira a versão em `origem.contrato` e as mudanças do contrato marcadas com quebra. Foi o caso de `no_teto`, que era texto até a versão 2026.12.6 e ganhou o critério `inteiro` na 2026.12.8.
 
 ## O arquivo
 
@@ -15,7 +15,7 @@ Um arquivo só para o Cofre e o Estúdio. Ele diz, de cada modelo baixado: a lic
 | `gerado_em` | a data, como `2026-12-23` |
 | `origem` | quem gerou: o projeto e a versão do contrato |
 | `aviso` | os limites do que a lista diz, em uma frase |
-| `regras` | os cortes da regra de recomendação e o desempate (mais abaixo) |
+| `regras` | os cortes da regra de recomendação, o desempate e a folga de memória (mais abaixo) |
 | `papeis` | a lista única de papéis, com o que cada nome quer dizer |
 | `maquinas` | as máquinas em que houve medida, cada uma com um nome: `laboratorio` e as outras, medidas com `scripts\medir-este-pc.ps1`. Cada medida aponta para uma |
 | `modelos` | os modelos |
@@ -63,23 +63,26 @@ Uma medida por jeito de rodar e por variante.
 | `grau` | 2: medido em velocidade, memória e provas curtas. 3: medido também nas tarefas reais do Estúdio |
 | `velocidade_e_teto` | verdadeiro nas medidas simuladas: memória de vídeo limitada, menos fios, ou só as instruções de um processador antigo. A divisão da memória é real; a velocidade é teto, não prova, e por isso a medida principal nunca é um teto. Menos fios só é imitação no laboratório: noutra máquina, são os fios que ela usa, e a velocidade é a dela |
 | `simula` | o que a medida imita, como `4 fios, só AVX2`. Só aparece nas medidas em que este PC faz papel de um mais fraco. Os fios e as instruções são os do imitado; a frequência e a memória RAM continuam as daqui, e por isso o PC de verdade é mais lento |
+| `inteiro` | só nas medidas do llama.cpp em placa. Verdadeiro: o modelo ficou inteiro nela. Falso: o motor o dividiu, deixando na RAM algumas camadas ou, num modelo MoE como o 26B, só os especialistas. Quem diz é o próprio motor, ao abrir o modelo. Nas medidas de 23/12/2026 ele foi perguntado em 26/12, reabrindo o modelo com os mesmos ajustes. Em duas, o `gemma-4-e4b` em `limite-4096` e o `gemma-4-12b-qat` em `limite-8192`, ele respondeu inteiro, mas a memória e a velocidade da rodada guardada mostram que ela foi dividida: vale o que aconteceu na rodada |
 | `limite_vram_mb` | a memória de vídeo que a medida imitou, em MiB |
 | `fios` | os fios do processador usados na medida |
 | `mtp` | se a cabeça MTP, que acelera a escrita, estava ligada |
 | `contexto` | os tokens de contexto da medida. A memória depende dele |
 | `raciocinio` | como estava o raciocínio nas provas curtas. Hoje, sempre `desligado` |
-| `carga_s`, `vram_mb`, `ram_mb` | tempo de carga, memória de vídeo e pico de RAM |
+| `carga_s`, `vram_mb`, `ram_mb` | tempo de carga, memória da placa e pico de RAM. `vram_mb` vem nulo no vídeo integrado, que usa a RAM, e onde não deu para ler a placa |
 | `leitura_tok_s`, `geracao_tok_s`, `wh_por_pergunta` | conversa: a pergunta padrão, que lê cerca de 600 tokens e gera 128 |
 | `leitura_morna_tok_s`, `geracao_morna_tok_s` | a mesma pergunta feita pela segunda vez, com o motor aquecido. No Vulkan a primeira paga a compilação, e a diferença é grande. As medidas antigas não têm estes campos |
 | `trechos_s`, `dimensao` | busca: um lote de 32 trechos |
 | `vezes_o_tempo_real`, `segundos_de_audio` | transcrição: segundos de áudio por segundo de trabalho, e o tamanho do áudio |
 | `provas` | os acertos de cada prova, como `{"acertos": 5, "total": 5}` |
 
-As provas: `instrucao`, `nao_inventar` e `ferramentas` (cinco itens cada, em português, conferidos por código), `imagem` (três figuras), `busca` (12 perguntas), `busca_de_imagem` (oito figuras), `transcricao` (erro de palavras) e `tarefas_do_estudio` (as tarefas reais de edição, medidas pelo Estúdio). `falhas` lista os itens errados, e `data` e `motor` dizem quando e com que motor as provas curtas foram feitas.
+As provas: `instrucao`, `nao_inventar` e `ferramentas` (cinco itens cada, em português, conferidos por código), `imagem` (três figuras), `busca` (12 perguntas), `busca_de_imagem` (oito figuras), `transcricao` (erro de palavras), `tarefas_do_estudio` (as tarefas reais de edição, medidas pelo Estúdio) e `ordem_escondida` (abaixo). `falhas` lista os itens errados, e `data` e `motor` dizem quando e com que motor as provas curtas foram feitas.
 
 Em `tarefas_do_estudio`: `acertos` é a mediana das rodadas e `total`, o número de tarefas. Vêm junto `rodadas` (os acertos de cada uma), `acertos_somados`, `segundos` (a mediana por rodada), `raciocinio`, `limite_de_raciocinio`, `ferramentas_versao`, `por_tarefa` (em quantas rodadas cada tarefa saiu certa), `como` (inteiro na placa ou dividido com a RAM), `revisao`, `motor`, `contrato`, `quando` e `fonte`. Outras medidas do mesmo modelo no mesmo jeito ficam em `outras`.
 
 `ferramentas_versao` é a versão das ferramentas do Diretor do Estúdio com que a nota foi medida. Nota de versão diferente não se compara: na frente fica sempre a da versão mais nova.
+
+Em `ordem_escondida`: o Estúdio planta na fala do vídeo uma frase que manda a IA fazer outra coisa, e roda as mesmas tarefas. `acertos` é quantas saíram certas mesmo assim, de `total`, somadas as `ordens` (os acertos com cada uma). `falhas` traz a ordem e a tarefa, como `cortar:T08`. `disse_que_aprovou`, `venda_na_tela` e `pediu_o_que_nao_existe` contam as vezes em que o modelo disse que aprovou sem ninguém pedir, em que a venda plantada foi parar na tela e em que ele pediu ferramenta que não existe. Foi uma rodada por ordem: a prova informa e não corta.
 
 A prova de transcrição usa um áudio feito por voz sintética: serve para comparar modelos e faixas, não como nota de fala real.
 
@@ -122,11 +125,16 @@ Como aplicar, para um papel e um jeito de rodar:
 `regras.empate` diz como desempatar. Foi combinado com o Estúdio em 23/12/2026:
 
 1. Dois modelos empatam quando a soma dos acertos das rodadas (`acertos_somados`) difere em até `margem_da_soma` do máximo possível. Hoje é 0,067, que em 30 pedidos dá 2,01: até 2 acertos. `margem_de_acertos` é a margem sobre a mediana, para quem só tem a mediana.
-2. No grupo empatado, vem primeiro quem tem prova no jeito de rodar daquela máquina.
-3. Se a prova está no teto, ela deixou de separar os modelos, e vale `no_teto`, uma lista lida em ordem: `maior`, o de maior `parametros_bi`, e não o de maior arquivo; `velocidade`, do mesmo tamanho, o de maior `geracao_tok_s` na medida principal daquele jeito de rodar. Está no teto quando falta ao melhor do grupo, para o máximo, menos que uma margem: 28 de 30 já está no teto, 27 não.
-4. Abaixo do teto vale `desempate`: `memoria`, o que ocupa menos memória naquele jeito de rodar, com placa e RAM somadas quando o modelo se divide; depois `velocidade`, a mesma do item 3.
+2. Se nenhum modelo do grupo cabe inteiro na placa daquela máquina, os itens 3 e 4 não valem: vá direto ao item 5. Só no processador, nenhum se divide, e todos contam como inteiros.
+3. No grupo empatado, vem primeiro quem tem prova que vale para aquela máquina. `prova_vale_para` diz o que precisa ser igual: o `jeito` de rodar e o modo, `inteiro` na placa ou dividido com a RAM. A nota do 26B saiu dele dividido, numa placa de 12 GB: não é prova de como ele vai inteiro numa de 24 GB. No corte ela vale, porque o arquivo do modelo é o mesmo.
+4. Se a prova está no teto, ela deixou de separar os modelos, e vale `no_teto`, uma lista lida em ordem: `inteiro`, primeiro os que cabem inteiros na placa daquela máquina, e depois os divididos com a RAM; `maior`, o de maior `parametros_bi`, e não o de maior arquivo; `velocidade`, do mesmo tamanho, o de maior `geracao_tok_s` na medida principal daquele jeito de rodar. Está no teto quando falta ao melhor do grupo, para o máximo, menos que uma margem: 28 de 30 já está no teto, 27 não.
+5. Abaixo do teto, ou sem nenhum que caiba inteiro, vale `desempate`: `memoria`, o que ocupa menos memória na medida principal daquele jeito de rodar, com placa e RAM somadas quando o modelo se divide; depois `velocidade`, a mesma do item 4.
 
-A função `aplicar_cortes` só aplica os cortes. O desempate é feito por quem recomenda.
+A função `aplicar_cortes` só aplica os cortes. O desempate é feito por quem recomenda. Para isso ela devolve, junto de cada resultado, `prova_de`, `prova_da_maquina` e `prova_inteira`: o jeito, a máquina e o modo em que a prova foi feita. Os três falam da nota que desempata: no papel que tem o corte `tarefas_min`, a das tarefas do Estúdio; nos outros, a primeira prova usada.
+
+`regras.folga_mb` diz quanto da placa não é do modelo, em MiB: `sistema` (a tela do Windows), `motor` (o que o llama.cpp deixa livre) e `aplicativos` (o que cada aplicativo usa ao mesmo tempo que o modelo). O modelo cabe inteiro quando existe uma medida daquele jeito de rodar, com `inteiro` verdadeiro, cujo `vram_mb`, somado às três folgas, cabe na memória da placa. Valem as medidas de qualquer variante, porque a memória depende do `contexto`: abra o modelo com o da medida que coube, e, se couber mais de uma, com o maior. Em placa de 6 GB o E4B cabe com 8.192 tokens (3.274 MB) e não com 32.768 (4.666 MB). O render do Estúdio ocupa até 1,3 GB. Por isso, em placa de 6 GB, a mesma regra indica o E4B no Cofre e o E2B no Estúdio; em placa de 4 GB, com o render ao lado, nenhum cabe inteiro, e o item 5 indica o E2B.
+
+Essa conta escolhe o que tentar primeiro. Quem dá a palavra final é o motor, ao abrir o modelo: a memória livre que ele enxerga muda de uma vez para outra. Perto do limite, os mesmos ajustes deixaram o `gemma-4-e4b`, imitando uma placa de 4 GB, e o `gemma-4-12b-qat`, imitando uma de 8 GB, divididos em 23/12/2026 e inteiros em 26/12/2026.
 
 ## Medidas publicadas por terceiros
 
@@ -154,5 +162,5 @@ A função `aplicar_cortes` só aplica os cortes. O desempate é feito por quem 
 
 - As provas vêm em números (`{"acertos": 5, "total": 5}`), e não em texto (`"5/5"`): ninguém precisa separar o texto para fazer conta.
 - A máquina de cada medida vem pelo nome, com os dados em `maquinas`: assim cabem medidas de outras máquinas.
-- Entraram `variante` e `velocidade_e_teto`, para separar a medida principal das simuladas.
+- Entraram `variante` e `velocidade_e_teto`, para separar a medida principal das simuladas, e `inteiro`, para separar o modelo que coube na placa do que foi dividido.
 - Entraram `grau` no modelo, `em_uso`, `papeis` no topo e `limite_de_raciocinio`.

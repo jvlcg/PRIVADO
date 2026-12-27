@@ -32,6 +32,10 @@ Titulo "Transcrevendo $(Split-Path $arqAudio -Leaf)"
 $minutos = (Get-Item -LiteralPath $arqAudio).Length / 32000 / 60
 Mostrar-Estimativa 'transcrever' ([string]::Format($CulturaBR, '{0} para ~{1:N0} min de audio', (Texto-Custo ([math]::Max(0.05, $minutos / 10))), [math]::Max(1, $minutos)))
 $inicio = Get-Date
-Executar-Nativo $exe @('-m', $bin, '-l', $Idioma, '-f', $arqAudio, '-otxt', '-osrt', '-of', $saida)
+# O whisper.cpp fecha com erro quando o caminho do modelo tem acento (C:\Users\Jose com acento, por exemplo). Por isso ele
+# roda na pasta do modelo e recebe so o nome do arquivo. O audio e a legenda podem ter acento.
+Push-Location -LiteralPath (Split-Path $bin -Parent)
+try { Executar-Nativo $exe @('-m', (Split-Path $bin -Leaf), '-l', $Idioma, '-f', $arqAudio, '-otxt', '-osrt', '-of', $saida) }
+finally { Pop-Location }
 if ($LASTEXITCODE -eq 0) { Ok "Pronto: $saida.txt e $saida.srt" }
 Mostrar-GastoFinal 'transcrever' $inicio

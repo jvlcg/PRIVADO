@@ -35,7 +35,9 @@ import math
 import os
 import re
 import secrets
+import socket
 import struct
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -390,6 +392,8 @@ def _(s: Suite):
     s.exigir_campos(d["enderecos"], {"central": str, "modelos": str}, "contrato.enderecos")
     for nome in ("central", "modelos"):
         s.exigir(d["autenticacao"].get(nome) in s.espec["autenticacao_aceita"], f"autenticacao.{nome}: {d['autenticacao'].get(nome)!r}")
+    portas = d["autenticacao"].get("portas_dos_modelos", "chave")
+    s.exigir(portas in s.espec["portas_dos_modelos_aceitas"], f"autenticacao.portas_dos_modelos: {portas!r}")
     for m in d["mudancas"]:
         s.exigir_campos(m, {"versao": str, "data": str, "quebra": bool, "texto": str}, "contrato.mudancas[]")
     return {"autenticacao": d["autenticacao"]}
@@ -491,6 +495,7 @@ def _(s: Suite):
 def _(s: Suite):
     s.exigir_erro(s.pedir("POST", "/api/gpu/reservar", bruto=b"{isso nao e json"), 400, "JSON_INVALIDO", "JSON quebrado")
     s.exigir_erro(s.pedir("POST", "/api/gpu/reservar", bruto=b"[1, 2]"), 400, "JSON_INVALIDO", "lista no lugar de objeto")
+    s.exigir_erro(s.pedir("POST", "/api/gpu/liberar", bruto='{"token": "x"}'.encode("utf-16")), 400, "JSON_INVALIDO", "corpo em UTF-16")
 
 
 @prova("A12", "Campo faltando ou de tipo errado devolve 400 CAMPO_INVALIDO, nunca 500")
@@ -510,6 +515,10 @@ def _(s: Suite):
              ("/api/medir", {}, "medir sem papel nem modelo")]
     for rota, corpo, nome in casos:
         s.exigir_erro(s.pedir("POST", rota, corpo), 400, "CAMPO_INVALIDO", nome)
+    # Por s.reservar: se a implementacao aceitar por engano, a suite devolve a reserva no fim.
+    for texto, nome in (("duas\nlinhas", "quebra de linha"), ("apaga\x1b[2Jtela", "código de terminal")):
+        r = s.reservar(vram_mb=64, prioridade=0, descarregar=False, motivo=texto, segundos=30)
+        s.exigir_erro(r, 400, "CAMPO_INVALIDO", f"motivo com {nome} no meio")
 
 
 @prova("A13", "Pedido de outro site é recusado com 403 ORIGEM")
@@ -520,6 +529,7 @@ def _(s: Suite):
     s.exigir_erro(s.pedir("POST", "/api/gpu/liberar", bruto=b'{"token": "x"}', tipo="text/plain"), 403, "ORIGEM", "POST sem Content-Type de JSON")
     porta = urllib.parse.urlsplit(s.central).port or 80
     s.exigir_erro(s.pedir("GET", "/api/estado", host=f"ataque.example:{porta}"), 403, "ORIGEM", "Host com nome de domínio (DNS rebinding)")
+    s.exigir_erro(s.pedir("GET", "/api/estado", host=f"127.0.0.1:{porta}.ataque.example"), 403, "ORIGEM", "Host que só começa com o endereço certo")
 
 
 @prova("A14", "Nenhuma resposta libera a leitura por outros sites (CORS)")
@@ -589,20 +599,39 @@ def _(s: Suite):
     s.exigir("tente_em_s" in r.json and r.json["tente_em_s"] is None, "pedido maior que a placa não depende de reserva: tente_em_s deveria ser nulo")
 
 
+def _reservar_quase_tudo(s: Suite, livre: int) -> Resposta:
+    """Reserva o que esta livre, menos 64 MB. A memoria muda sozinha quando outro programa abre no meio: depois de uma recusa, a
+    prova le GET /api/gpu de novo e, se ja nao ha o que ela pediu, pede outra vez. Quem julga a recusa e o GET, nunca o numero que
+    vem nela: recusar o que o GET diz que cabe e falha."""
+    for _ in range(3):
+        if livre < 1024:
+            raise Pulo("a placa está sem 1 GB disponível agora")
+        pedido = livre - 64
+        r = s.reservar(vram_mb=pedido, prioridade=0, descarregar=False, motivo="prova de conformidade", segundos=30)
+        if r.status == 200:
+            return r
+        s.exigir_erro(r, 409, "SEM_VRAM", "primeira reserva")
+        livre = s.pedir("GET", "/api/gpu").json["disponivel_mb"]
+        s.exigir(livre < pedido, f"GET /api/gpu diz que há {livre} MB disponíveis, mas uma reserva de {pedido} MB foi recusada")
+    raise Pulo("a memória livre da placa mudou a cada pedido: outro programa está abrindo ou fechando")
+
+
 @prova("A18", "Quem não cabe por causa de uma reserva recebe em quantos segundos tentar")
 def _(s: Suite):
     g = _placa_para_reservar(s)
     if g["reservas"]:
         raise Pulo("há reserva de outro programa: a conta dependeria dela")
-    if g["disponivel_mb"] < 1024:
-        raise Pulo("a placa está sem 1 GB disponível agora")
-    a = s.reservar(vram_mb=g["disponivel_mb"] - 64, prioridade=0, descarregar=False, motivo="prova de conformidade", segundos=30)
-    s.exigir(a.status == 200, f"a primeira reserva foi recusada: {a.status} ({a.texto[:120]})")
+    a = _reservar_quase_tudo(s, g["disponivel_mb"])
     try:
-        resto = s.pedir("GET", "/api/gpu").json["disponivel_mb"]
+        g = s.pedir("GET", "/api/gpu").json
+        if g["usada_mb"] >= g["reservado_mb"]:
+            raise Pulo("mais da metade da placa já está em uso: quem segura a memória não é a reserva")
+        resto = g["disponivel_mb"]
         if resto + 1 > g["total_mb"] - 512:
             raise Pulo("a placa está vazia demais para montar a recusa")
         b = s.reservar(vram_mb=resto + 1, prioridade=0, descarregar=False, motivo="prova de conformidade", segundos=30)
+        if b.status == 200:
+            s.liberar(b.json["token"])  # nao devia ter vindo: devolve antes de acusar, para nao atrapalhar as provas seguintes
         s.exigir_erro(b, 409, "SEM_VRAM", "segunda reserva, que não cabe")
         t = b.json.get("tente_em_s")
         s.exigir(isinstance(t, int) and not isinstance(t, bool) and 1 <= t <= 30, f"tente_em_s deveria ir de 1 a 30, veio {t!r}")
@@ -870,6 +899,101 @@ def _(s: Suite):
     r = _conversar(s, _papel(s, "agente"), {"messages": [{"role": "user", "content": "oi"}], "max_tokens": 4},
                    chave="chave-errada-" + secrets.token_hex(8))
     s.exigir(r.status == 401, f"conversa com a chave errada: veio {r.status}")
+
+
+def _deste_computador(maquina: str) -> bool:
+    """So da para abrir um soquete num endereco que e deste computador."""
+    try:
+        familia = socket.getaddrinfo(maquina, 0, type=socket.SOCK_STREAM)[0][0]
+        with socket.socket(familia, socket.SOCK_STREAM) as s:
+            s.bind((maquina, 0))
+        return True
+    except OSError:
+        return False
+
+
+def _portas_da_familia(porta: int, maquina: str = "127.0.0.1") -> list[tuple[str, int]] | None:
+    """As outras escutas TCP (endereco, porta) do programa que atende em maquina:porta e dos programas que ele abriu. None quando
+    nao da para ver: outro sistema, outro computador, ninguem escutando ali, ou a consulta aos processos nao respondeu."""
+    if os.name != "nt" or not _deste_computador(maquina):
+        return None
+    def linhas(*comando):
+        r = subprocess.run(comando, capture_output=True, text=True, errors="replace", timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        return r.stdout.splitlines() if r.returncode == 0 else []
+    escutas = []  # (endereco, porta, processo); quem escuta nao tem endereco do outro lado, e isso nao depende do idioma do Windows
+    for tipo in ("TCP", "TCPv6"):
+        for linha in linhas("netstat", "-ano", "-p", tipo):
+            c = linha.split()
+            if len(c) >= 5 and c[2] in ("0.0.0.0:0", "[::]:0") and c[-1].isdigit():
+                endereco, _, numero = c[1].rpartition(":")
+                escutas.append((endereco.strip("[]"), int(numero), int(c[-1])))
+    # Dois programas podem ter a mesma porta em enderecos diferentes: vale o endereco pedido, e so na falta dele o "todos".
+    exatos = ("127.0.0.1", "::1") if maquina == "localhost" else (maquina,)
+    na_porta = [(e, p) for e, x, p in escutas if x == porta]
+    dono = next((p for e, p in na_porta if e in exatos), None) or next((p for e, p in na_porta if e in ("0.0.0.0", "::")), None)
+    processos = {}  # numero -> (pai, quando nasceu)
+    for linha in linhas("powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object "
+                        "{ \"$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.Ticks)\" }"):
+        if m := re.fullmatch(r"(\d+) (\d+) (\d*)", linha):
+            processos[int(m[1])] = (int(m[2]), int(m[3] or 0))
+    if dono not in processos:
+        return None
+    # O Windows reaproveita numeros de processo: quem nasceu antes do "pai" nao e filho dele.
+    familia, novos = {dono}, {dono}
+    while novos:
+        novos = {n for n, (pai, nasceu) in processos.items() if pai in novos and nasceu >= processos[pai][1]} - familia
+        familia |= novos
+    return sorted({(e, x) for e, x, p in escutas if p in familia and (x, p) != (porta, dono)})
+
+
+def _serve_modelos_sem_chave(endereco: str, porta: int) -> bool:
+    """Lista os modelos ou aceita um pedido de texto sem a chave? Um painel, um redirecionamento e quem recusa (401, 403, 404,
+    405) nao contam. O pedido de texto vai vazio: quem pede chave recusa antes de olhar o corpo."""
+    vazio = json.dumps({"max_tokens": 1, "n_predict": 1}).encode()
+    for metodo, rota in (("GET", "/v1/models"), ("POST", "/v1/chat/completions"), ("POST", "/completion")):
+        c = http.client.HTTPConnection(endereco, porta, timeout=10)
+        try:
+            c.request(metodo, rota, vazio if metodo == "POST" else None, {"Content-Type": "application/json"} if metodo == "POST" else {})
+            r = c.getresponse()
+            d = json.loads(r.read(1_000_000))
+        except (ConnectionRefusedError, TimeoutError):
+            return False  # fechou, ou aceita a conexao e nao responde: nao vale esperar mais duas vezes
+        except (OSError, http.client.HTTPException, ValueError):
+            continue  # nao fala HTTP, ou responde outra coisa: nao e por ali que se usa um modelo
+        finally:
+            c.close()
+        if not isinstance(d, dict):
+            continue
+        if metodo == "GET" and r.status == 200 and isinstance(d.get("data"), list) or metodo == "POST" and r.status in (200, 400, 422, 500):
+            return True
+    return False
+
+
+def portas_sem_chave(porta: int, maquina: str = "127.0.0.1") -> tuple[list[int], list[int]] | None:
+    """(as outras portas do servidor e dos programas que ele abriu, as que servem modelo sem chave)."""
+    try:
+        outras = _portas_da_familia(porta, maquina)
+    except (OSError, subprocess.SubprocessError):  # sem netstat ou PowerShell neste computador
+        return None
+    if outras is None:
+        return None
+    todos = {"0.0.0.0": "127.0.0.1", "::": "::1"}
+    abertas = {x for e, x in outras if _serve_modelos_sem_chave(todos.get(e, e), x)}
+    return sorted({x for _, x in outras}), sorted(abertas)
+
+
+@prova("B11", "Nenhuma outra porta aberta pelo servidor de modelos atende sem a chave")
+def _(s: Suite):
+    _nivel_b(s)
+    if (s.doc.get("autenticacao") or {}).get("portas_dos_modelos") == "livre":
+        raise Pulo("a instalação declara que essas portas atendem sem a chave (autenticacao.portas_dos_modelos: livre)")
+    base = urllib.parse.urlsplit(s.base_modelos())
+    achado = portas_sem_chave(base.port or 80, base.hostname or "")
+    if achado is None:
+        raise Pulo("não deu para ver daqui as portas dos programas que o servidor de modelos abriu")
+    outras, abertas = achado
+    s.exigir(not abertas, f"atende sem chave na porta {', '.join(map(str, abertas))}: qualquer programa que a ache usa os modelos")
+    return {"outras_portas": len(outras)}
 
 
 @prova("B10", "A suíte tira da memória só o que carregou e libera a reserva")

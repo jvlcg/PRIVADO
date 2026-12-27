@@ -33,6 +33,7 @@ O programa termina com código 0 se nada falhou, 1 se algo falhou e 2 se o pedid
 
 - No nível a, ela faz reservas pequenas e curtas na placa e as libera em seguida. Numa das provas ela reserva quase a placa inteira por um instante, para conferir a recusa. Rode com a placa parada.
 - No nível b, ela pede a placa pela reserva antes de carregar modelo, tira da memória só o que ela mesma carregou e libera a reserva no fim. Se há reserva de outro programa, ela pula as provas com modelo. Se a placa tem um pouco menos livre que o tamanho dos modelos (a área de trabalho também usa vídeo), ela reserva o que há; com menos da metade livre, ela pula.
+- No nível b, ela também olha que outras portas o servidor de modelos e os programas que ele abriu deixaram abertas (com o `netstat` e a lista de processos do Windows), e bate em cada uma sem a chave, para ver se alguma serve modelo. Quando a instalação declara `autenticacao.portas_dos_modelos` como `livre`, ela pula essa prova. Ela não fala com programa que não seja dessa família. Onde não dá para ver (outro sistema, outro computador ou consulta bloqueada pela empresa), ela pula essa prova.
 - Ela nunca liga nem desliga serviço.
 - Ctrl+C para no meio: o que já foi conferido é mostrado, a reserva é liberada e o que ela carregou sai da memória.
 
@@ -49,4 +50,5 @@ Uma implementação está conforme quando nenhuma prova falha nos dois níveis, 
 
 - A suíte lê os dois endereços no campo `enderecos` de `GET /api/contrato?perfil=bolso`. Podem ser portas diferentes ou a mesma.
 - O campo `autenticacao.central` diz se a central pede chave: `chave` ou `opcional`. A suíte confere o que a implementação declara.
+- O campo `autenticacao.portas_dos_modelos` fala das outras portas que o servidor de modelos abre, uma por modelo: `chave`, se todas pedem a mesma chave, ou `livre`, se atendem sem ela. Sem o campo, vale `chave`, e a suíte confere.
 - A versão declarada em `/health` tem de ser igual ou mais nova que o campo `minimo` da especificação.

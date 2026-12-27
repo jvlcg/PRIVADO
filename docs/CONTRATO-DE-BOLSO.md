@@ -1,4 +1,4 @@
-# Contrato de bolso do Cofre, versão 2026.12.7
+# Contrato de bolso do Cofre, versão 2026.12.8
 
 Gerado por `dev\ferramentas\contrato.py --gravar`. Não edite à mão: mude o `contrato.py` e gere de novo.
 
@@ -9,7 +9,7 @@ O contrato do Cofre reduzido ao que o produto leva: uma central que divide a pla
 ## Endereços e chave
 
 - Os dois endereços, o da central e o do servidor de modelos, vêm no campo `enderecos` de `GET /api/contrato`. Podem ser portas diferentes ou a mesma.
-- O campo `autenticacao` diz quem pede chave: `chave` (sem ela, 401) ou `opcional` (sem ela o pedido passa, mas a chave errada é recusada). Quem usa manda a chave sempre.
+- O campo `autenticacao` diz quem pede chave: `chave` (sem ela, 401) ou `opcional` (sem ela o pedido passa, mas a chave errada é recusada). Quem usa manda a chave sempre. Nele, `portas_dos_modelos` diz se as outras portas que o servidor de modelos abre pedem a mesma chave: `chave` (o que vale sem o campo) ou `livre`.
 
 ## Regras
 
@@ -18,6 +18,7 @@ O contrato do Cofre reduzido ao que o produto leva: uma central que divide a pla
 - Decida pelo status HTTP e pelo campo codigo. O texto de erro pode mudar.
 - Mande a chave em todo pedido, no cabeçalho Authorization: Bearer, também à central. Só /health responde sem chave. O campo autenticacao diz o que a instalação exige: "chave" recusa o pedido sem chave (401 SEM_CHAVE); "opcional" deixa passar o pedido sem chave, mas recusa a chave errada.
 - Os endereços não são fixos: a central e o servidor de modelos podem estar em qualquer porta desta máquina, ou na mesma. Leia os dois em enderecos.
+- Toda porta que o servidor de modelos abre, ou que um programa aberto por ele abre, pede a mesma chave. A instalação em que isso não vale diz autenticacao.portas_dos_modelos: "livre"; sem o campo, vale "chave". Quem usa fala só com os dois endereços de enderecos.
 - No campo model do servidor de modelos, use o nome do papel. O modelo por trás pode mudar; o nome do papel não.
 - Desligue ou descarregue só o que você ligou ou carregou.
 - A reserva da placa é um acordo entre programas: o servidor de modelos não a consulta. Numa reserva para trabalho fora do servidor de modelos (render, transcrição), não chame o modelo enquanto ela durar.
@@ -101,10 +102,10 @@ Resposta:
 - `gerado_em`: data
 - `origem`: {projeto, contrato}: quem gerou a lista
 - `aviso`: os limites do que a lista diz, em uma frase
-- `regras`: {cortes: por papel, o mínimo para um modelo ser indicado; empate: como desempatar}
+- `regras`: {cortes: por papel, o mínimo para um modelo ser indicado; empate: como desempatar; folga_mb: a memória da placa que não é do modelo}
 - `papeis`: a lista única de papéis, com o que cada um quer dizer
 - `maquinas`: as máquinas em que houve medida
-- `modelos`: [{id, nome, papeis, em_uso, licenca{nome, spdx, pode_vender, pode_embutir, texto}, fabricante, arquivos[{uso, repositorio, revisao, caminho, bytes, sha256, oficial}], capacidades, uso, medidas[{jeito, variante, maquina, motor, data, grau, velocidade_e_teto, provas}], situacao, grau}]
+- `modelos`: [{id, nome, papeis, em_uso, licenca{nome, spdx, pode_vender, pode_embutir, texto}, fabricante, arquivos[{uso, repositorio, revisao, caminho, bytes, sha256, oficial}], capacidades, uso, medidas[{jeito, variante, maquina, motor, data, grau, velocidade_e_teto, inteiro, contexto, vram_mb, provas}], situacao, grau}]
 
 A lista única de modelos, no mesmo formato para o Cofre e o Estúdio. Pode trazer também referencias: medidas publicadas por terceiros, cada uma com a fonte, que não são prova. O esquema acompanha a suíte de conformidade (lista-unica.schema.json).
 
@@ -148,6 +149,16 @@ Resposta:
 - `ok`
 - `texto`: ...
 
+Recusa (409):
+
+- `ok`
+- `codigo`: OCUPADO
+- `tente_em_s`: segundos até tentar de novo
+
+Erros: `OCUPADO`.
+
+Responde depois que o modelo saiu da memória, e não quando aceita o pedido: um modelo grande leva de 1 a 3 s. Se ele não sair em 20 s, vem 409 OCUPADO. Use prazo de 30 s ou mais.
+
 ### POST /api/medir
 
 Corpo:
@@ -180,7 +191,7 @@ Resposta:
 - `usada_mb`
 - `livre_mb`
 - `reservado_mb`
-- `disponivel_mb`: total - 512 - o maior entre usada e reservado
+- `disponivel_mb`: total - 512 - o maior entre usada e reservado; 0 se não deu para ler a placa
 - `reservas`: como em /api/estado
 
 ### POST /api/gpu/reservar
@@ -209,9 +220,11 @@ Recusa (409):
 - `disponivel_mb`
 - `reservas`
 - `descarregados`
-- `tente_em_s`: segundos até a reserva da frente vencer; nulo quando não depende de reserva
+- `tente_em_s`: segundos até a reserva da frente vencer; 30 em OCUPADO; nulo quando não depende de reserva
 
 Erros: `CAMPO_INVALIDO`, `SEM_VRAM`, `OCUPADO`.
+
+Use prazo de 60 s ou mais: abrir espaço pode esperar modelos saírem da memória. Quem fecha a conexão antes da resposta perde a reserva.
 
 ### POST /api/gpu/renovar
 
@@ -245,14 +258,14 @@ Todo erro vem como `{"erro": "frase", "codigo": "CODIGO"}`.
 
 | Status | Código | Quando |
 | --- | --- | --- |
-| 400 | `JSON_INVALIDO` | O corpo não é JSON. |
-| 400 | `CAMPO_INVALIDO` | Falta um campo obrigatório ou o valor tem o tipo errado. O campo erro diz qual. |
+| 400 | `JSON_INVALIDO` | O corpo não é JSON, ou não está em UTF-8. |
+| 400 | `CAMPO_INVALIDO` | Falta um campo obrigatório, o valor tem o tipo errado ou o texto tem letra de controle no meio (quebra de linha, por exemplo). O campo erro diz qual. |
 | 401 | `SEM_CHAVE` | Falta a chave, ou ela não vale. No servidor de modelos o corpo vem no formato OpenAI (error.message), sem codigo. |
-| 403 | `ORIGEM` | Pedido vindo de outro site, ou POST sem Content-Type: application/json. |
+| 403 | `ORIGEM` | Pedido vindo de outro site; Host que não é localhost nem um número de IP, com ou sem porta; Host ou Origin repetido; ou POST sem Content-Type: application/json. |
 | 404 | `ROTA` | A rota não existe. |
 | 404 | `NAO_ENCONTRADO` | Token de reserva vencido ou liberado; papel ou modelo desconhecido. |
 | 409 | `SEM_VRAM` | Não cabe. Veja disponivel_mb, reservas e tente_em_s. |
-| 409 | `OCUPADO` | Um modelo está em uso (respondendo, ou no meio de uma tarefa em passos), ou outra medida está em andamento. Veja tente_em_s. |
+| 409 | `OCUPADO` | Um modelo está em uso (carregando, respondendo, ou no meio de uma tarefa em passos), outra medida está em andamento, ou o modelo que precisava sair da memória ainda não saiu. Veja tente_em_s. |
 | 409 | `SERVICO_DESLIGADO` | O serviço que a rota usa não está ligado. |
 | 409 | `NAO_SERVIDO` | O modelo está baixado, mas o servidor de modelos não o serve: está fora dos papéis e sem a marca de teste. |
 | 409 | `NAO_E_SEU` | Desligar um serviço que outro ligou, sem forcar. |
@@ -263,7 +276,7 @@ Todo erro vem como `{"erro": "frase", "codigo": "CODIGO"}`.
 | Prioridade | Nome | O que faz | Para quê |
 | --- | --- | --- | --- |
 | 0 a 2 | só se couber | Usa só a memória livre. Nunca tira um modelo da memória. | transcrição, pré-visualização e tudo que também roda no processador |
-| 3 a 7 | pode pedir espaço | Se faltar memória, tira da memória os modelos parados (o menor que resolve). Com um modelo em uso (respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO. | render e exportação (use 5) |
+| 3 a 7 | pode pedir espaço | Se faltar memória, tira da memória os modelos parados (o menor que resolve). Com um modelo em uso (carregando, respondendo, ou tendo atendido um pedido nos últimos 2 segundos), recebe 409 OCUPADO. | render e exportação (use 5) |
 | 8 a 10 | urgente | Tira os modelos da memória mesmo que um esteja respondendo: a resposta em andamento é cortada. | só a pedido direto da pessoa |
 
 O número não ordena reservas: uma reserva nunca derruba outra. Com descarregar: false, qualquer prioridade se comporta como 0 a 2. O agente não precisa de reserva: o servidor de modelos cuida da própria memória.

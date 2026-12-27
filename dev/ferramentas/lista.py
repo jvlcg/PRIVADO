@@ -178,7 +178,8 @@ def _provas(curtas: dict | None, imagem: dict | None, de_busca: bool) -> dict:
 
 
 _CAMPOS = ("contexto", "mtp", "carga_s", "vram_mb", "leitura_tok_s", "geracao_tok_s", "wh_por_pergunta", "trechos_s", "dimensao",
-           "vezes_o_tempo_real", "segundos_de_audio", "leitura_morna_tok_s", "geracao_morna_tok_s", "trechos_s_morno", "fios", "simula")
+           "vezes_o_tempo_real", "segundos_de_audio", "leitura_morna_tok_s", "geracao_morna_tok_s", "trechos_s_morno", "fios", "simula",
+           "inteiro")
 
 
 def _medida(jeito: str, variante: str | None, v: dict, motor: str, provas: dict | None = None, teto: bool = False, **mais) -> dict:
@@ -188,6 +189,9 @@ def _medida(jeito: str, variante: str | None, v: dict, motor: str, provas: dict 
     for campo in _CAMPOS:
         if v.get(campo) is not None:
             e[campo] = v[campo]
+    # Na placa, 0 quer dizer "nao consegui ler", e no video integrado os poucos MB lidos sao da placa ao lado: o modelo fica na RAM.
+    if "vram_mb" in v and jeito != "processador" and (not v["vram_mb"] or "integrad" in (variante or "")):
+        e["vram_mb"] = None
     if v.get("ram_pico_mb") is not None:
         e["ram_mb"] = v["ram_pico_mb"]
     e |= {k: x for k, x in mais.items() if x is not None}
@@ -256,6 +260,11 @@ def medidas_do_modelo(md: dict, motor: str, de_busca: bool, daqui: bool = True) 
         if principal and isinstance(t, dict) and t.get("total"):
             principal.setdefault("provas", {})["tarefas_do_estudio"] = t
             principal["grau"] = 3
+    # A ordem escondida: uma rodada por ordem. Informa; nenhum corte a le e ela nao muda o grau.
+    for jeito, t in (md.get("ordem_escondida") or {}).items():
+        principal = next((e for e in saida if e["jeito"] == jeito and e["variante"] is None), None)
+        if principal and isinstance(t, dict) and t.get("total"):
+            principal.setdefault("provas", {})["ordem_escondida"] = t
     return saida
 
 
@@ -394,7 +403,8 @@ def montar(cat: dict | None = None, est: dict | None = None, med: dict | None = 
     regras = cat.get("regras") or {}
     return {"formato": FORMATO, "gerado_em": time.strftime("%Y-%m-%d"),
             "origem": {"projeto": "Cofre (laboratório)", "contrato": contrato.VERSAO}, "aviso": AVISO,
-            "regras": {"cortes": regras.get("cortes") or {}, "empate": regras.get("empate") or {}},
+            "regras": {"cortes": regras.get("cortes") or {}, "empate": regras.get("empate") or {}}
+            | ({"folga_mb": regras["folga_mb"]} if regras.get("folga_mb") else {}),
             "papeis": dict(PAPEIS_DE_USO),
             "maquinas": ({MAQUINA: med["maquina"]} if isinstance(med.get("maquina"), dict) else {})
             | {apelido: de_la["maquina"] for apelido, de_la in outras.items() if isinstance(de_la.get("maquina"), dict)},
@@ -418,8 +428,10 @@ def aplicar_cortes(d: dict, papel: str, jeito: str, maquina: str = MAQUINA) -> l
     """Para cada modelo que tem o papel: passa nos cortes neste jeito de rodar, nesta maquina? "passa" nulo = falta
     medida, e sem medida o aplicativo nao indica. A velocidade vem da medida principal daqui. A prova (as curtas e as
     tarefas do Estudio) vem daqui tambem; se aqui nao houver, vale a de outro jeito ou de outra maquina, porque o
-    arquivo do modelo e o mesmo: "prova_de" e "prova_da_maquina" dizem de onde veio. Licenca e fonte oficial saem ao
-    lado: o corte e so o numero."""
+    arquivo do modelo e o mesmo: "prova_de" e "prova_da_maquina" dizem de onde veio, e "prova_inteira", se ali o modelo
+    estava inteiro na placa (nulo: nao se aplica ou nao foi conferido). Os tres falam da nota que desempata: a das tarefas
+    do Estudio, no papel que as cobra; nos outros, a primeira prova usada. Licenca e fonte oficial saem ao lado: o corte e
+    so o numero."""
     cortes = ((d.get("regras") or {}).get("cortes") or {}).get(papel) or {}
     saida = []
     for m in d.get("modelos") or []:
@@ -432,7 +444,7 @@ def aplicar_cortes(d: dict, papel: str, jeito: str, maquina: str = MAQUINA) -> l
         valores: dict = {}
         motivos: list[str] = []
         falta = False
-        origem = None  # a medida de onde veio a primeira prova usada
+        origem = None  # a medida de onde veio a prova que desempata
         if aqui is None:
             motivos.append(f"sem medida em {jeito}")
             falta = True
@@ -446,7 +458,8 @@ def aplicar_cortes(d: dict, papel: str, jeito: str, maquina: str = MAQUINA) -> l
                         motivos.append(f"sem medida de {nome}")
                         falta = True
                         continue
-                    origem = origem or fonte
+                    if origem is None or nome == "tarefas":
+                        origem = fonte
                     p = fonte["provas"][prova]
                     valores[corte] = round(p["acertos"] / p["total"], 3)
                     if valores[corte] < minimo:
@@ -470,6 +483,7 @@ def aplicar_cortes(d: dict, papel: str, jeito: str, maquina: str = MAQUINA) -> l
         oficial = bool(servidos) and all(a.get("oficial") for a in servidos)
         saida.append({"id": m["id"], "passa": passa, "motivos": motivos, "valores": valores,
                       "prova_de": origem["jeito"] if origem else None, "prova_da_maquina": origem["maquina"] if origem else None,
+                      "prova_inteira": origem.get("inteiro") if origem else None,
                       "licenca_ok": licenca_ok, "fonte_oficial": oficial, "pode_ir_no_produto": passa is True and licenca_ok and oficial})
     return saida
 

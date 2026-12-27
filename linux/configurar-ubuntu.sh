@@ -22,7 +22,8 @@ if [ -n "$pacote" ]; then
   tar -xzf "$pacote" -C "$HOME/ia/llama.cpp" --strip-components=1
   cudart=$(ls "$(dirname "$pacote")"/cudart-llama-*-ubuntu-cuda-*-x64.tar.gz 2>/dev/null | tail -n 1 || true)
   [ -n "$cudart" ] && tar -xzf "$cudart" -C "$HOME/ia/llama.cpp" --strip-components=1
-  echo "Instalado em ~/ia/llama.cpp (ex.: ~/ia/llama.cpp/llama-server -m $SSD/modelos/llm/gemma-4-12b/gemma-4-12b-it-qat-q4_0.gguf)"
+  echo "Instalado em ~/ia/llama.cpp (ex.: ~/ia/llama.cpp/llama-server -m $SSD/modelos/llm/gemma-4-12b/gemma-4-12b-it-qat-q4_0.gguf --api-key ESCOLHA-UMA-CHAVE --cors-origins localhost)"
+  echo "A chave e a ultima opcao impedem que um site aberto no navegador use o modelo escondido."
 else
   echo "Instalador nao encontrado. No Windows rode: A:\\scripts\\instalar-motores.ps1 -Motor llama.cpp-outras-maquinas"
 fi

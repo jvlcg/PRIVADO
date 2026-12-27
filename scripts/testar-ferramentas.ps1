@@ -30,13 +30,16 @@ $pedido = @{
 } | ConvertTo-Json -Depth 12
 
 $inicio = Get-Date
+# O servidor de teste fica no ar enquanto o modelo responde. Com uma chave sorteada, nenhum outro programa nem site o usa.
+$chaveTeste = Nova-Chave 'teste-'
+$cabecalho = @{ Authorization = "Bearer $chaveTeste" }
 foreach ($id in $Modelo) {
     $m = @($cat.modelos | Where-Object { $_.id -eq $id }) | Select-Object -First 1
     if (-not $m) { Aviso "$id nao esta no catalogo"; continue }
     $gguf = @($m.arquivos | ForEach-Object { Caminho-Destino $m $_ }) | Where-Object { (Split-Path $_ -Leaf) -notmatch '^(mmproj|mtp-)' -and $_ -match '\.gguf$' } | Select-Object -First 1
     Titulo "Ferramentas: $id"
     $log = Join-Path $PastaLogs 'teste-ferramentas-servidor.log'
-    $proc = Start-Process -FilePath $exe -ArgumentList @('-m', "`"$gguf`"", '--host', '127.0.0.1', '--port', "$Porta", '-c', '8192', '--fit', 'on', '--jinja') -WindowStyle Hidden -PassThru -RedirectStandardError $log
+    $proc = Start-Process -FilePath $exe -ArgumentList @('-m', "`"$gguf`"", '--host', '127.0.0.1', '--port', "$Porta", '-c', '8192', '--fit', 'on', '--jinja', '--api-key', $chaveTeste, '--cors-origins', 'localhost') -WindowStyle Hidden -PassThru -RedirectStandardError $log
     $relogio = [Diagnostics.Stopwatch]::StartNew()
     $res = 'falhou'; $n = 0; $nomes = ''; $argsOk = $false; $detalhe = ''
     try {
@@ -47,7 +50,7 @@ foreach ($id in $Modelo) {
         }
         if (-not $pronto) { throw 'o modelo nao carregou' }
         $t0 = [Diagnostics.Stopwatch]::StartNew()
-        $r = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Porta/v1/chat/completions" -ContentType 'application/json; charset=utf-8' -TimeoutSec 240 -Body ([Text.Encoding]::UTF8.GetBytes($pedido))
+        $r = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Porta/v1/chat/completions" -Headers $cabecalho -ContentType 'application/json; charset=utf-8' -TimeoutSec 240 -Body ([Text.Encoding]::UTF8.GetBytes($pedido))
         $segs = $t0.Elapsed.TotalSeconds
         $chamadas = @($r.choices[0].message.tool_calls)
         $n = $chamadas.Count
@@ -70,7 +73,7 @@ foreach ($id in $Modelo) {
                 [void]$msgs.Add(@{ role = 'tool'; tool_call_id = $c.id; content = $saida })
             }
             $pedido2 = @{ messages = $msgs; tools = $ferramentas; tool_choice = 'auto'; temperature = 0; max_tokens = 400 } | ConvertTo-Json -Depth 12
-            $r2 = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Porta/v1/chat/completions" -ContentType 'application/json; charset=utf-8' -TimeoutSec 240 -Body ([Text.Encoding]::UTF8.GetBytes($pedido2))
+            $r2 = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Porta/v1/chat/completions" -Headers $cabecalho -ContentType 'application/json; charset=utf-8' -TimeoutSec 240 -Body ([Text.Encoding]::UTF8.GetBytes($pedido2))
             $segunda = @($r2.choices[0].message.tool_calls)
             $nomes2 = ($segunda | ForEach-Object { $_.function.name }) -join '+'
             if ((($nomes + '+' + $nomes2) -match 'obter_clima') -and (($nomes + '+' + $nomes2) -match 'converter_moeda')) {

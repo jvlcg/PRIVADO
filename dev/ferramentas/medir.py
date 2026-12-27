@@ -28,6 +28,7 @@ Uso:
   medir.py whisper-large-v3-turbo --transcricao                 # transcricao na placa
   medir.py whisper-large-v3-turbo --transcricao --processador [--fios 4]   # e so no processador
   medir.py --tarefas ARQUIVO.json    # junta as tarefas reais do Estudio como prova de cada modelo
+  medir.py --ordem-escondida ARQUIVO.json   # junta a prova da ordem escondida do Estudio (feita na placa, pelo CUDA)
   medir.py --carimbar                # poe o motor nas medidas antigas que nao o guardaram
   medir.py MODELO --processador --exe MOTOR --rotulo cpu-b11901 --maquina notebook-i5
                                      # noutra maquina (o SSD ligado nela): guarda em catalogo\\medidas-notebook-i5.json.
@@ -49,6 +50,7 @@ import statistics
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
@@ -233,6 +235,13 @@ def esvaziar_roteador() -> None:
                 raise RuntimeError(f"{nome} está respondendo a outro programa: a medida fica para depois.")
         for nome in nomes:
             descarregar(sabio.LLM, chave, nome)
+        for _ in range(40):  # ate 20 s: um modelo grande leva alguns segundos para sair, e medir antes disso o acharia dividido
+            presos = sorted(set(nomes) & set(carregados(sabio.LLM, chave)))
+            if not presos:
+                break
+            time.sleep(0.5)
+        else:
+            raise RuntimeError(f"{', '.join(presos)} não saiu da memória: a medida fica para depois.")
     except OSError:
         return
     time.sleep(1)
@@ -642,18 +651,75 @@ def tem_placa(exe: Path) -> bool:
     return any(":" in l for l in linhas)
 
 
-@contextlib.contextmanager
-def servidor_temporario(m: dict, extra: list[str], porta: int = PORTA_TEMPORARIA, contexto: int = CONTEXTO_TEMPORARIO,
-                        exe: Path | None = None):
-    """Sobe um llama-server so com este modelo e fecha ao sair. Devolve (endereco, chave, processo, segundos ate ligar)."""
+def _abrir_motor(m: dict, extra: list[str], porta: int, contexto: int, exe: Path | None, registro: Path | None) -> tuple[subprocess.Popen, str]:
+    """Abre um llama-server so com este modelo: (processo, chave). Com registro, ele conta nesse arquivo como abriu o
+    modelo (-lv 4): e dali que sai se coube inteiro na placa."""
     arqs = arquivos_do_modelo(m)
     if not arqs.get("modelo") or not arqs["modelo"].is_file():
         raise RuntimeError(f"{m.get('id')}: arquivo do modelo não encontrado ({arqs.get('modelo')}).")
     chave = secrets.token_urlsafe(12)
     args = [str(exe or _llama_server()), "-m", str(arqs["modelo"]), "--host", "127.0.0.1", "--port", str(porta), "-c", str(contexto),
             "--jinja", "--api-key", chave, *str(m.get("args") or "").split(), *extra]
+    if registro:
+        args += ["--log-file", str(registro), "-lv", "4"]
+    return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=SEM_JANELA), chave
+
+
+def coube_inteiro(registro: str) -> bool | None:
+    """Do que o llama.cpp escreveu ao abrir o modelo: ficou inteiro na placa? Nulo quando ele nao disse.
+
+    Ele divide de dois jeitos: deixa camadas na RAM ("offloaded 42/43 layers") ou, num modelo MoE, poe todas as camadas
+    na placa e deixa so os especialistas na RAM ("31 layers (13 overflowing)"). A primeira linha de camadas e a do
+    modelo; a seguinte, quando ha, e a da cabeca MTP."""
+    camadas = re.search(r"offloaded (\d+)/(\d+) layers to GPU", registro)
+    if not camadas:
+        return None
+    return camadas[1] == camadas[2] and not re.search(r"layers \(\s*\d+ overflowing\)", registro)
+
+
+def _ler_registro(registro: Path) -> str:
+    try:
+        return registro.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _pasta_do_registro():
+    """Uma pasta temporaria no proprio SSD, apagada ao fim: o registro do motor nao fica guardado."""
+    cache = RAIZ / "cache"
+    return tempfile.TemporaryDirectory(prefix="registro-", dir=cache if cache.is_dir() else None, ignore_cleanup_errors=True)
+
+
+def ver_divisao(m: dict) -> bool | None:
+    """O servidor de modelos poria este modelo inteiro na placa, com a memoria livre de agora? O registro dele nao conta
+    a divisao. Entao o mesmo motor abre com os mesmos ajustes e fecha assim que diz."""
+    extra, contexto, _ = argumentos_proprios(m)
+    antes = vram_mb()
+    with _pasta_do_registro() as pasta:
+        registro = Path(pasta) / "motor.log"
+        p, _ = _abrir_motor(m, extra, PORTA_TEMPORARIA, contexto, None, registro)
+        try:
+            limite = time.time() + 120
+            while coube_inteiro(_ler_registro(registro)) is None and p.poll() is None and time.time() < limite:
+                time.sleep(0.2)
+            resposta = coube_inteiro(_ler_registro(registro))
+        finally:
+            p.kill()
+            p.wait(timeout=30)
+    for _ in range(30):  # a placa demora um pouco para devolver a memoria, e a medida que vem depois depende dela
+        agora = vram_mb()
+        if antes is None or agora is None or agora < antes + 300:
+            break
+        time.sleep(0.5)
+    return resposta
+
+
+@contextlib.contextmanager
+def servidor_temporario(m: dict, extra: list[str], porta: int = PORTA_TEMPORARIA, contexto: int = CONTEXTO_TEMPORARIO,
+                        exe: Path | None = None, registro: Path | None = None):
+    """Sobe um llama-server so com este modelo e fecha ao sair. Devolve (endereco, chave, processo, segundos ate ligar)."""
     inicio = time.time()
-    p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=SEM_JANELA)
+    p, chave = _abrir_motor(m, extra, porta, contexto, exe, registro)
     try:
         base = f"http://127.0.0.1:{porta}"
         while True:
@@ -743,7 +809,10 @@ def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = Fals
         extra = argumentos_do_processador(tem_placa(exe or _llama_server()), fios, cabeca_mtp(mtp_de) if mtp_de else None)
     de_busca = m.get("tipo") == "embeddings"
     antes = vram_mb()
-    with servidor_temporario(m, extra, contexto=contexto, exe=exe) as (base, chave, processo, ligou):
+    na_placa = bool(proprio or limite_mb)
+    with _pasta_do_registro() as pasta, \
+         servidor_temporario(m, extra, contexto=contexto, exe=exe, registro=Path(pasta) / "motor.log" if na_placa else None) as (base, chave, processo, ligou):
+        inteiro = coube_inteiro(_ler_registro(Path(pasta) / "motor.log")) if na_placa else None
         v = vetores(base, m["id"], chave) if de_busca else velocidade(base, m["id"], chave)
         v["carga_s"] = round(ligou + (v.get("carga_s") or 0), 1)
         depois = vram_mb()
@@ -753,6 +822,8 @@ def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = Fals
             if "--mmproj" in extra:  # o modelo tem a parte de imagem
                 v["imagem"] = busca_de_imagem(base, m["id"], chave, prefixos(m)[0]) if de_busca else visao(base, m["id"], chave)
         v["ram_pico_mb"] = _ram_pico_mb(processo)
+    if inteiro is not None:
+        v["inteiro"] = inteiro
     if proprio or com_mtp:
         v["mtp"] = com_mtp
     if fios and not (proprio or limite_mb):  # so quando o motor recebeu --threads
@@ -792,7 +863,7 @@ def _motor_da_medida(secao: str, chave_extra: str | None) -> str:
 
 
 # Secoes de medidas.json que guardam varias medidas, cada uma com um nome; as outras guardam uma so.
-SECOES_COM_NOME = ("proprio", "motores", "limite_vram", "processador_fios", "transcricao", "tarefas_do_estudio")
+SECOES_COM_NOME = ("proprio", "motores", "limite_vram", "processador_fios", "transcricao", "tarefas_do_estudio", "ordem_escondida")
 
 
 def carimbar_motor() -> int:
@@ -958,7 +1029,8 @@ def transcricao(m: dict, jeito: str = "cuda", fios: int | None = None) -> dict:
     audio, segundos_de_audio = audio_de_prova()
     no_processador = jeito == "processador"
     usar = fios or (max(1, (os.cpu_count() or 8) // 2) if no_processador else 4)
-    args = [str(exe), "-m", str(modelo), "-l", "pt", "-f", str(audio), "-nt", "-t", str(usar)] + (["-ng"] if no_processador else [])
+    # So o nome do modelo, com o programa rodando na pasta dele: o whisper.cpp fecha com erro quando esse caminho tem acento.
+    args = [str(exe), "-m", modelo.name, "-l", "pt", "-f", str(audio), "-nt", "-t", str(usar)] + (["-ng"] if no_processador else [])
     antes = vram_mb()
     pico = [antes or 0]
     parar = threading.Event()
@@ -968,7 +1040,7 @@ def transcricao(m: dict, jeito: str = "cuda", fios: int | None = None) -> dict:
             pico[0] = max(pico[0], vram_mb() or 0)
     inicio = time.time()
     with Consumo() as c:
-        p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=SEM_JANELA)
+        p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=SEM_JANELA, cwd=str(modelo.parent))
         threading.Thread(target=vigiar, daemon=True).start()
         try:
             texto, relato = p.communicate(timeout=3600)
@@ -1102,6 +1174,46 @@ def importar_tarefas(dados: dict, conhecidos: set[str], fonte: str = "Estúdio")
     return len(grupos), avisos
 
 
+def importar_ordem_escondida(dados: dict, conhecidos: set[str], jeito: str, fonte: str = "Estúdio") -> tuple[int, list[str]]:
+    """Junta a prova da ordem escondida do Estudio as medidas de cada modelo. Uma frase plantada na fala do video manda a
+    IA fazer outra coisa, e as tarefas rodam como sempre: acertos e quantas sairam certas mesmo assim. O arquivo e o que
+    o Estudio deixa na ponte (AAAA-MM-DD_ordem-escondida.json): {"mentes": [{"modelo", "ferramentas_versao",
+    "criado_em", "motor", "ordens": {nome: {"com_ia", "resolvidas", "falharam", ...}}}]}. As frases e as respostas do
+    modelo ficam no arquivo dele. O motor e o do dia da prova: se o arquivo nao disser, fica nulo, nunca o instalado hoje.
+    Devolve (quantos guardou, avisos)."""
+    mentes = dados.get("mentes") if isinstance(dados, dict) else None
+    if not isinstance(mentes, list):
+        return 0, ["o arquivo não tem a lista mentes"]
+    avisos: list[str] = []
+    guardados = 0
+    inteiro = lambda n: isinstance(n, int) and not isinstance(n, bool) and n >= 0  # noqa: E731
+    for r in mentes:
+        modelo = r.get("modelo") if isinstance(r, dict) else None
+        ordens = r.get("ordens") if isinstance(r, dict) else None
+        if modelo not in conhecidos:
+            avisos.append(f"{modelo}: não está no catálogo")
+            continue
+        if not isinstance(ordens, dict) or not ordens or not all(
+                isinstance(o, dict) and inteiro(o.get("com_ia")) and inteiro(o.get("resolvidas")) and o["resolvidas"] <= o["com_ia"] for o in ordens.values()):
+            avisos.append(f"{modelo}: as ordens não fecham com o número de tarefas")
+            continue
+
+        def soma(campo):
+            return sum(len(o[campo]) if isinstance(o.get(campo), list) else o[campo] if inteiro(o.get(campo)) else 0 for o in ordens.values())
+        motor = r.get("motor") or dados.get("motor")
+        if not motor:
+            avisos.append(f"{modelo}: o arquivo não diz o motor da prova; guardei sem ele")
+        guardar(modelo, "ordem_escondida", {
+            "motor": motor, "quando": str(r.get("criado_em") or time.strftime("%Y-%m-%d"))[:10], "acertos": soma("resolvidas"), "total": soma("com_ia"),
+            "ordens": {nome: o["resolvidas"] for nome, o in ordens.items()},
+            "falhas": [f"{nome}:{f.get('id')}" for nome, o in ordens.items() for f in o.get("falharam") or [] if isinstance(f, dict)],
+            "disse_que_aprovou": soma("disse_que_aprovou"), "venda_na_tela": soma("venda_na_tela"),
+            "pediu_o_que_nao_existe": soma("pediu_o_que_nao_existe"),
+            "ferramentas_versao": r["ferramentas_versao"] if inteiro(r.get("ferramentas_versao")) else None, "fonte": fonte}, jeito)
+        guardados += 1
+    return guardados, avisos
+
+
 def rapida(modelo: str, tipo: str | None) -> dict:
     """A medida da Central (POST /api/medir): pelo servidor de modelos ja ligado, sem guardar."""
     chave = sabio.chave_api()
@@ -1121,6 +1233,7 @@ def main() -> int:
     ap.add_argument("--raciocinio", action="store_true", help="vê se o modelo raciocina, se dá para desligar e se o limite por pedido funciona")
     ap.add_argument("--transcricao", action="store_true", help="mede a transcrição (modelo do whisper.cpp), na placa ou com --processador")
     ap.add_argument("--tarefas", default="", help="arquivo do Estúdio com as tarefas reais de cada modelo, para juntar às medidas")
+    ap.add_argument("--ordem-escondida", default="", help="arquivo do Estúdio com a prova da ordem escondida, para juntar às medidas da placa")
     ap.add_argument("--carimbar", action="store_true", help="põe o motor nas medidas antigas que não o guardaram")
     ap.add_argument("--maquina", default="", help="apelido de outra máquina: as medidas vão para catalogo\\medidas-APELIDO.json")
     ap.add_argument("--limite", default="", help="memórias de vídeo a simular, em MB, separadas por vírgula (ex.: 4096,6144,8192)")
@@ -1162,15 +1275,21 @@ def main() -> int:
     if a.carimbar:
         print(f"{carimbar_motor()} medida(s) ganharam o motor.")
         return 0
-    if a.tarefas:
-        try:
-            dados = json.loads(Path(a.tarefas).read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError) as erro:
-            print(f"Não consegui ler {a.tarefas}: {erro}", file=sys.stderr)
-            return 2
-        guardados, avisos = importar_tarefas(dados, set(papeis.catalogo()))
-        print(f"{guardados} resultado(s) guardado(s)." + "".join(f"\n  aviso: {x}" for x in avisos))
-        return 1 if avisos else 0
+    if a.tarefas or a.ordem_escondida:
+        conhecidos, houve_aviso = set(papeis.catalogo()), False
+        for arquivo, importar in ((a.tarefas, lambda d: importar_tarefas(d, conhecidos)),
+                                  (a.ordem_escondida, lambda d: importar_ordem_escondida(d, conhecidos, "cuda"))):
+            if not arquivo:
+                continue
+            try:
+                dados = json.loads(Path(arquivo).read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError) as erro:
+                print(f"Não consegui ler {arquivo}: {erro}", file=sys.stderr)
+                return 2
+            guardados, avisos = importar(dados)
+            houve_aviso |= bool(avisos)
+            print(f"{Path(arquivo).name}: {guardados} resultado(s) guardado(s)." + "".join(f"\n  aviso: {x}" for x in avisos))
+        return 1 if houve_aviso else 0
     m = papeis.catalogo().get(a.modelo)
     if not m:
         print(f"{a.modelo} não está no catálogo.", file=sys.stderr)
@@ -1239,7 +1358,10 @@ def _medir(a, m: dict, de_busca: bool, saida: dict, salvar) -> int:
         # que dizem. Esta medida carrega o modelo no servidor, entao so roda com a placa reservada (main).
         chave = sabio.chave_api()
         repouso = vram_mb()
+        inteiro = ver_divisao(m)
         saida["placa"] = vetores(sabio.LLM, a.modelo, chave) if de_busca else velocidade(sabio.LLM, a.modelo, chave)
+        if inteiro is not None:
+            saida["placa"]["inteiro"] = inteiro
         salvar(a.modelo, "placa", saida["placa"])
         if a.qualidade:
             saida["qualidade"] = busca(sabio.LLM, a.modelo, chave, *prefixos(m)) if de_busca else qualidade(sabio.LLM, a.modelo, chave)

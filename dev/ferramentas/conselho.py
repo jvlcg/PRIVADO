@@ -27,6 +27,8 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import hmac
+import ipaddress
 import mimetypes
 import os
 import re
@@ -620,7 +622,22 @@ class Painel(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n) or b"{}")
 
     def _origem_ok(self) -> bool:
-        return sabio.pedido_local_ok(self.headers.get("Host"), self.headers.get("Origin"))
+        return sabio.pedido_deste_pc(self.headers)
+
+    def _deste_pc(self) -> bool:
+        return ipaddress.ip_address(self.client_address[0].split("%")[0]).is_loopback
+
+    def _chave_ok(self) -> bool:
+        """Este PC usa o painel sem chave. Outro aparelho (so ha com --rede) manda a do cofre: o conselho pede os modelos
+        com a chave dele, e sem isto qualquer um na mesma rede os usaria."""
+        if self._deste_pc():
+            return True
+        esperada = sabio.chave_api()
+        return bool(esperada) and hmac.compare_digest((self.headers.get("Authorization") or "").encode(), f"Bearer {esperada}".encode())
+
+    def _sem_chave(self) -> None:
+        texto = "Falta a chave de acesso do cofre, ou ela não vale."
+        self._json(401, {"erro": texto, "codigo": "SEM_CHAVE", "error": {"message": texto}})   # error: o formato da OpenAI
 
     def _abrir_fluxo(self) -> None:
         self.send_response(200)
@@ -643,13 +660,15 @@ class Painel(BaseHTTPRequestHandler):
         # A pagina vem com ?pergunta=... quando a Central manda a pergunta pronta: compara so a rota.
         if self.path.partition("?")[0] in ("/", "/index.html"):
             self._enviar(200, "text/html; charset=utf-8", PAGINA.encode("utf-8"))
+        elif self.path == "/health":
+            self._json(200, {"status": "ok"})
+        elif not self._chave_ok():
+            self._sem_chave()
         elif self.path in ("/v1/models", "/models"):
             self._json(200, {"object": "list", "data": [
                 {"id": k, "object": "model", "owned_by": "conselho-local", "description": v} for k, v in MODELOS_API.items()]})
         elif self.path == "/api/config":
-            self._json(200, config_painel())
-        elif self.path == "/health":
-            self._json(200, {"status": "ok"})
+            self._json(200, config_painel() | {"deste_pc": self._deste_pc()})
         else:
             self._json(404, {"erro": "nao encontrado"})
 
@@ -660,11 +679,15 @@ class Painel(BaseHTTPRequestHandler):
             corpo = self._corpo()
         except Exception:
             return self._json(400, {"erro": "JSON invalido"})
+        if not self._chave_ok():                             # depois de ler o corpo: no Windows, recusar antes corta a conexao
+            return self._sem_chave()
         if self.path == "/api/deliberar":
             self._painel(corpo)
         elif self.path == "/api/agora":
             AGORA.set()
             self._json(200, {"ok": True})
+        elif self.path == "/api/modo-jogo" and not self._deste_pc():
+            self._json(403, {"erro": "O modo jogo só liga no próprio PC."})
         elif self.path == "/api/modo-jogo":
             # Fecha tudo, inclusive este servidor: responde primeiro e deixa o modo-jogo.ps1 terminar sozinho.
             self._json(200, {"ok": True})
@@ -759,6 +782,8 @@ def cmd_servir(args) -> None:
         print(f"Aviso: o servidor de modelos ainda nao responde em {LLM}.", file=sys.stderr)
     ip = "0.0.0.0" if args.rede else "127.0.0.1"
     servidor = ThreadingHTTPServer((ip, args.porta), Painel)
+    if args.rede:
+        print("Aberto para a rede: os outros aparelhos precisam da chave de acesso do cofre (a mesma do chat).")
     print(f"Painel do conselho:  http://127.0.0.1:{args.porta}")
     print(f"API (OpenAI):        http://127.0.0.1:{args.porta}/v1   modelos: {', '.join(MODELOS_API)}")
     print("Para parar: Ctrl+C nesta janela.", flush=True)
@@ -948,9 +973,24 @@ $('#foto').onchange = ev => {
   const r = new FileReader(); r.onload = () => { imagem = r.result; $('#previa').src = imagem; $('#previa').hidden = false; }; r.readAsDataURL(f);
 };
 
+// Em outro aparelho da rede, o painel pede a chave do cofre uma vez e a guarda neste navegador. No próprio PC ela não é pedida.
+async function pedir(rota, corpo){
+  for (;;) {
+    const chave = localStorage.getItem('chave-do-cofre');
+    const cabecalhos = {...(corpo ? {'Content-Type': 'application/json'} : {}), ...(chave ? {Authorization: 'Bearer ' + chave} : {})};
+    const r = await fetch(rota, {method: corpo ? 'POST' : 'GET', headers: cabecalhos, body: corpo ? JSON.stringify(corpo) : undefined});
+    if (r.status !== 401) return r;
+    localStorage.removeItem('chave-do-cofre');
+    const nova = prompt('Chave de acesso do cofre. Ela aparece no PC, na janela do servidor de modelos:');
+    if (!nova || !nova.trim()) throw new Error('falta a chave de acesso do cofre. Recarregue a página para digitá-la.');
+    localStorage.setItem('chave-do-cofre', nova.trim());
+  }
+}
+
 async function carregarConfig(){
   try {
-    const c = await (await fetch('/api/config')).json();
+    const c = await (await pedir('/api/config')).json();
+    if (!c.deste_pc) $('#jogo').hidden = true;
     if (!c.servidor) passo('O servidor de modelos (porta 8080) não respondeu. Abra-o pelo menu (opção 2) e recarregue a página.', 'erro');
     $('#membros').innerHTML = '';
     c.disponiveis.forEach(m => {
@@ -971,7 +1011,7 @@ $('#form').onsubmit = async ev => {
   $('#agora').hidden = false; $('#agora').disabled = false; $('#agora').textContent = 'Responder agora';
   tique = setInterval(() => { $('#relogio').textContent = 'Deliberando há ' + duracao((Date.now() - inicio) / 1000); }, 1000);
   try {
-    const resp = await fetch('/api/deliberar', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo)});
+    const resp = await pedir('/api/deliberar', corpo);
     const leitor = resp.body.getReader(), dec = new TextDecoder(); let buf = '';
     for (;;) {
       const {value, done} = await leitor.read(); if (done) break;
@@ -984,12 +1024,12 @@ $('#form').onsubmit = async ev => {
 // Para o raciocínio de quem estiver falando; o relator escreve na hora com o que já foi dito.
 $('#agora').onclick = async () => {
   $('#agora').disabled = true; $('#agora').textContent = 'Respondendo agora...';
-  try { await fetch('/api/agora', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}); }
+  try { await pedir('/api/agora', {}); }
   catch (err) { passo('Não deu para pedir a resposta agora: ' + err, 'erro'); }
 };
 $('#jogo').onclick = async () => {
   if (!confirm('Modo jogo: fechar todas as IAs (inclusive este conselho) para jogar? Nada delas abre até você sair do modo jogo.')) return;
-  try { await fetch('/api/modo-jogo', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}); } catch (err) {}
+  try { await pedir('/api/modo-jogo', {}); } catch (err) {}
   $('main').innerHTML = '<h1>Modo jogo ligado</h1><p>Todas as IAs estão sendo fechadas, inclusive este conselho. Bom jogo!</p>' +
     '<p class="sub">Para voltar: dois cliques em <code>A:\\Painel.cmd</code> e "Sair do modo jogo", ou no menu (<code>A:\\IA.cmd</code>), opção 12.</p>';
 };

@@ -24,10 +24,12 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
@@ -164,13 +166,18 @@ def consumo_pc(gpu_w: float | None, cpu: float | None) -> int | None:
     return round((gpu_w + 35 + 160 * cpu + 40) / 0.88)
 
 
-def modelos_na_memoria() -> list[dict]:
+def modelos_na_memoria(com_certeza: bool = False) -> list[dict]:
     """Os modelos que o servidor de modelos tem abertos, com o estado: "loading" (carregando), "loaded" (na placa)
     ou "sleeping" (parado ha mais de 15 min: o processo continua, mas a memoria de video ja foi devolvida; acorda
-    no proximo pedido). Quem esta "unloaded" nao aparece."""
+    no proximo pedido). Quem esta "unloaded" nao aparece. Sem resposta, a lista sai vazia; com_certeza levanta o erro,
+    para "nao respondeu" nao ser lido como "nao ha modelo" (servidor fechado e lista vazia nos dois casos)."""
+    if not com_certeza and not sabio.porta_aberta(sabio.LLM):
+        return []
     try:
         dados = sabio.http_json(f"{sabio.LLM}/models", timeout=5).get("data", [])
-    except Exception:
+    except Exception as erro:
+        if com_certeza and not isinstance(getattr(erro, "reason", None), ConnectionRefusedError):
+            raise
         return []
     saida = []
     for m in dados:
@@ -620,13 +627,36 @@ def vigia(ligar_vigia: bool) -> dict:
     return {"ok": not vigia_ligada(), "texto": "vigia parada" if not vigia_ligada() else (r.stdout or r.stderr).strip()[-300:]}
 
 
+ESPERA_SAIR_S = 20  # o servidor de modelos da 10 s para o modelo fechar sozinho e depois o encerra
+
+
+TENTE_DE_NOVO_S = 30  # o tente_em_s de todo OCUPADO: nao ha como saber quando um modelo termina de responder
+
+
+def _ainda_na_placa(modelo: str) -> bool:
+    """Sem conseguir ler o servidor de modelos, vale que ainda esta: dizer que saiu faria quem pediu comecar com a placa cheia."""
+    try:
+        return modelo in {m["id"] for m in na_placa(modelos_na_memoria(com_certeza=True))}
+    except Exception:
+        return True
+
+
 def descarregar(modelo: str) -> dict:
-    """Tira um modelo da memoria. Aceita o id do modelo ou o nome de um papel."""
+    """Tira um modelo da memoria e so responde depois que ele saiu. Aceita o id do modelo ou o nome de um papel."""
     if modelo in {p["id"] for p in papeis.ler()}:
         modelo = papeis.modelo(modelo)
-    if modelo not in {m["id"] for m in na_placa(modelos_na_memoria())}:
+    if not _ainda_na_placa(modelo):
         return {"ok": True, "texto": f"{modelo} já estava fora da memória"}
-    sabio.http_json(f"{sabio.LLM}/models/unload", {"model": modelo}, timeout=120)
+    prazo = time.time() + ESPERA_SAIR_S
+    try:
+        sabio.http_json(f"{sabio.LLM}/models/unload", {"model": modelo}, timeout=15)
+    except Exception:
+        pass  # inclusive o 400 de quem saiu sozinho entre a conferencia e o pedido: quem diz se saiu e a volta abaixo
+    while _ainda_na_placa(modelo):
+        if time.time() >= prazo:
+            return {"ok": False, "codigo": "OCUPADO", "tente_em_s": TENTE_DE_NOVO_S,
+                    "texto": f"Não deu para confirmar que {modelo} saiu da memória. Tente de novo em instantes."}
+        time.sleep(0.2)
     _placa["quando"] = 0.0
     return {"ok": True, "texto": f"{modelo} descarregado"}
 
@@ -825,7 +855,8 @@ def gpu_estado(fresco: bool = True) -> dict:
         vivas = _reservas_vivas()
     reservado = sum(r["vram_mb"] for r in vivas)
     if not p:
-        return {"placa": False, "reservas": [_publica(r) for r in vivas], "reservado_mb": reservado, "modo_jogo": MODO_JOGO.exists()}
+        return {"placa": False, "disponivel_mb": 0, "reservas": [_publica(r) for r in vivas], "reservado_mb": reservado,
+                "modo_jogo": MODO_JOGO.exists()}
     total, usada = int(p["vram_total_gb"] * 1024), int(p["vram_usada_gb"] * 1024)
     return {"placa": True, "total_mb": total, "usada_mb": usada, "livre_mb": total - usada, "reservado_mb": reservado,
             "disponivel_mb": max(0, total - FOLGA_VRAM_MB - max(usada, reservado)), "modo_jogo": MODO_JOGO.exists(),
@@ -839,6 +870,8 @@ def _amostra_de_uso() -> dict[str, tuple[bool, tuple]]:
     """Por modelo carregado: (respondendo agora?, a ultima tarefa atendida por cada slot)."""
     amostra = {}
     for m in modelos_na_memoria():
+        if m.get("estado") == "loading":  # ainda sem slots, mas alguem o chamou e espera a resposta
+            amostra[m["id"]] = (True, ())
         if m.get("estado") != "loaded":  # perguntar pelos slots de um modelo dormindo (ou fora da memoria) o acordaria
             continue
         try:
@@ -886,6 +919,8 @@ def _liberavel_mb(modelos: list[dict]) -> int:
 
 def comfyui_fila() -> int | None:
     """Trabalhos rodando ou esperando no ComfyUI; None com ele desligado."""
+    if not sabio.porta_aberta(COMFYUI):
+        return None
     try:
         f = sabio.http_json(f"{COMFYUI}/queue", timeout=3)
         return len(f.get("queue_running") or []) + len(f.get("queue_pending") or [])
@@ -895,6 +930,8 @@ def comfyui_fila() -> int | None:
 
 def comfyui_guardado_mb() -> int:
     """Memoria de video que o ComfyUI segura (modelos que ficaram carregados depois de gerar)."""
+    if not sabio.porta_aberta(COMFYUI):
+        return 0
     try:
         d = (sabio.http_json(f"{COMFYUI}/system_stats", timeout=3).get("devices") or [{}])[0]
         return int((d.get("torch_vram_total") or 0) / 2**20)
@@ -943,23 +980,24 @@ def gpu_reservar(quem: str, vram_mb: int, prioridade: int = 5, motivo: str = "",
     if MODO_JOGO.exists():
         return {"ok": False, "codigo": "MODO_JOGO", "texto": "Modo jogo ligado: a placa está reservada para o jogo."}
     e = gpu_estado()
-    if not e["placa"]:
-        return {"ok": False, "codigo": "SEM_VRAM", "texto": "Não deu para ler a placa de vídeo (nvidia-smi)."}
 
     def recusa(codigo: str, texto: str, feitos: list[str], tente: int | None) -> dict:
         return {"ok": False, "codigo": codigo, "texto": texto, "disponivel_mb": e["disponivel_mb"], "reservas": e["reservas"],
                 "descarregados": feitos, "tente_em_s": tente}
 
-    if vram_mb > e["total_mb"] - FOLGA_VRAM_MB:
-        return recusa("SEM_VRAM", f"Pedido maior que a placa ({e['total_mb']} MB).", [], None)
+    if not e["placa"]:
+        return recusa("SEM_VRAM", "Não deu para ler a placa de vídeo (nvidia-smi).", [], None)
+    total_mb = e["total_mb"]
+    if vram_mb > total_mb - FOLGA_VRAM_MB:
+        return recusa("SEM_VRAM", f"Pedido maior que a placa ({total_mb} MB).", [], None)
     descarregados: list[str] = []
     if e["disponivel_mb"] < vram_mb and pode_descarregar and prioridade >= PRIORIDADE_DESCARREGA:
         modelos = na_placa(modelos_na_memoria())  # um modelo dormindo ja devolveu a memoria: tira-lo nao ajuda
         guardado = comfyui_guardado_mb() if comfyui_fila() == 0 else 0  # so o ComfyUI parado cede o que guarda
-        teto = e["total_mb"] - FOLGA_VRAM_MB - max(e["usada_mb"] - _liberavel_mb(modelos) - guardado, e["reservado_mb"])
+        teto = total_mb - FOLGA_VRAM_MB - max(e["usada_mb"] - _liberavel_mb(modelos) - guardado, e["reservado_mb"])
         if teto >= vram_mb:  # so mexe no que esta na memoria quando isso resolve
             if prioridade < PRIORIDADE_URGENTE and modelos and _ocupado():
-                return recusa("OCUPADO", "Um modelo está em uso agora: tente de novo em instantes.", [], 30)
+                return recusa("OCUPADO", "Um modelo está em uso agora: tente de novo em instantes.", [], TENTE_DE_NOVO_S)
             tamanho = lambda m: _liberavel_mb([m])  # noqa: E731
             falta = vram_mb - e["disponivel_mb"]
             crescente = sorted(modelos, key=tamanho)
@@ -969,27 +1007,29 @@ def gpu_reservar(quem: str, vram_mb: int, prioridade: int = 5, motivo: str = "",
             ordem = [basta] + [m for m in reversed(crescente) if m is not basta] if basta else list(reversed(crescente))
             for m in ordem:
                 if prioridade < PRIORIDADE_URGENTE and _respondendo(m["id"]):  # chegou um pedido enquanto a Central decidia
-                    return recusa("OCUPADO", "Um modelo começou a responder agora: tente de novo em instantes.", descarregados, 30)
-                try:
-                    descarregar(m["id"])
-                    descarregados.append(m["id"])
-                except Exception:
-                    continue
+                    return recusa("OCUPADO", "Um modelo começou a responder agora: tente de novo em instantes.", descarregados, TENTE_DE_NOVO_S)
+                saida = descarregar(m["id"])
+                if not saida["ok"]:  # ele continua la (ou voltou): tirar o proximo seria a toa
+                    e = gpu_estado()
+                    return recusa(saida["codigo"], saida["texto"], descarregados, TENTE_DE_NOVO_S)
+                descarregados.append(m["id"])
                 e = _esperar_memoria(vram_mb)
                 if e["disponivel_mb"] >= vram_mb:
                     break
             if e["disponivel_mb"] < vram_mb and guardado > 256 and comfyui_liberar():
                 descarregados.append("comfyui")
                 e = _esperar_memoria(vram_mb)
-    if e["disponivel_mb"] < vram_mb:
-        return recusa("SEM_VRAM", f"Sem VRAM: {e['disponivel_mb']} MB disponíveis, {vram_mb} MB pedidos.", descarregados,
-                      _tente_em_s(vram_mb, e["total_mb"]))
-    token = secrets.token_urlsafe(18)
-    r = {"quem": quem, "vram_mb": vram_mb, "prioridade": prioridade, "motivo": motivo,
-         "expira": time.time() + max(30, min(int(segundos), RESERVA_MAX_S))}
-    with TRAVA_RESERVAS:
-        RESERVAS[token] = r
-    return {"ok": True, "token": token, "expira_em": _publica(r)["expira_em"], "descarregados": descarregados}
+    if e["disponivel_mb"] >= vram_mb:
+        token = secrets.token_urlsafe(18)
+        r = {"quem": quem, "vram_mb": vram_mb, "prioridade": prioridade, "motivo": motivo,
+             "expira": time.time() + max(30, min(int(segundos), RESERVA_MAX_S))}
+        with TRAVA_RESERVAS:  # soma de novo: outro pedido pode ter sido aceito enquanto este decidia
+            if total_mb - FOLGA_VRAM_MB - sum(v["vram_mb"] for v in _reservas_vivas()) >= vram_mb:
+                RESERVAS[token] = r
+                return {"ok": True, "token": token, "expira_em": _publica(r)["expira_em"], "descarregados": descarregados}
+        e = gpu_estado()
+    return recusa("SEM_VRAM", f"Sem VRAM: {e['disponivel_mb']} MB disponíveis, {vram_mb} MB pedidos.", descarregados,
+                  _tente_em_s(vram_mb, total_mb))
 
 
 def vigiar_comfyui_uma_vez() -> int | None:
@@ -1059,6 +1099,9 @@ def _texto(corpo: dict, campo: str, maximo: int, obrigatorio: bool = False) -> s
         raise PedidoInvalido(f"falta o campo {campo}")
     if len(v) > maximo:
         raise PedidoInvalido(f"{campo} deve ter até {maximo} caracteres")
+    # quem e motivo aparecem na tela de outros programas e no registro: ali, quebra de linha ou codigo de terminal forjaria texto.
+    if any(unicodedata.category(letra) in ("Cc", "Cs") for letra in v):
+        raise PedidoInvalido(f"{campo} tem letra invisível: quebra de linha, código de terminal ou metade de um caractere")
     return v
 
 
@@ -1086,6 +1129,7 @@ ROTAS_POST = {"/api/ligar", "/api/desligar", "/api/parar-tudo", "/api/descarrega
 
 class Central(BaseHTTPRequestHandler):
     server_version = "CentralDoCofre/1"
+    timeout = 30  # pedido que para no meio: a conexao cai, em vez de ficar presa para sempre
 
     def log_message(self, formato, *args):
         pass
@@ -1110,7 +1154,7 @@ class Central(BaseHTTPRequestHandler):
         self._json(status, {"erro": frase, "codigo": codigo} | mais)
 
     def _local_ok(self) -> bool:
-        return sabio.pedido_local_ok(self.headers.get("Host"), self.headers.get("Origin"))
+        return sabio.pedido_deste_pc(self.headers)
 
     def _chave_ok(self) -> bool:
         """A Central do laboratorio nao pede chave, mas confere a que vier: quem manda uma chave errada descobre
@@ -1124,6 +1168,29 @@ class Central(BaseHTTPRequestHandler):
         valor = valor.strip().encode("utf-8")
         return any(hmac.compare_digest(valor, c.encode("utf-8")) for c in chaves_validas())
 
+    def _foi_embora(self) -> bool:
+        """Quem pediu ja fechou a conexao? Olha sem ler e sem esperar."""
+        self.connection.settimeout(0)
+        try:
+            return self.connection.recv(1, socket.MSG_PEEK) == b""
+        except BlockingIOError:  # nada chegou: ele continua esperando
+            return False
+        except OSError:
+            return True
+        finally:
+            self.connection.settimeout(self.timeout)
+
+    def _entregar_reserva(self, r: dict) -> None:
+        """Abrir espaco leva segundos, e quem desistiu antes da resposta nunca tera o token: a placa ficaria presa em nome
+        dele por ate 2 horas, e essa reserva barraria o pedido seguinte dele mesmo. Sem entrega, a reserva e desfeita."""
+        try:
+            if self._foi_embora():
+                raise ConnectionAbortedError
+            self._json(200, r)
+        except OSError:
+            gpu_liberar(r["token"])
+            self.close_connection = True
+
     def _do_contrato(self, corpo: dict) -> bool:
         """As rotas POST que outros programas usam, com cada campo conferido. Devolve False se a rota nao e daqui."""
         rota = self.path
@@ -1136,7 +1203,11 @@ class Central(BaseHTTPRequestHandler):
             else:
                 self._erro(409 if r.get("codigo") else 500, r.get("codigo") or "INTERNO", r["texto"], ok=False)
         elif rota == "/api/descarregar":
-            self._json(200, descarregar(_texto(corpo, "modelo", 100, obrigatorio=True)))
+            r = descarregar(_texto(corpo, "modelo", 100, obrigatorio=True))
+            if r["ok"]:
+                self._json(200, r)
+            else:
+                self._erro(409, r["codigo"], r["texto"], ok=False, tente_em_s=r["tente_em_s"])
         elif rota == "/api/medir":
             papel, modelo = _texto(corpo, "papel", 40), _texto(corpo, "modelo", 100)
             if not papel and not modelo:
@@ -1147,7 +1218,7 @@ class Central(BaseHTTPRequestHandler):
                              _inteiro(corpo, "prioridade", 5, 0, 10), _texto(corpo, "motivo", 200),
                              _inteiro(corpo, "segundos", RESERVA_PADRAO_S, 1), _logico(corpo, "descarregar", True))
             if r["ok"]:
-                self._json(200, r)
+                self._entregar_reserva(r)
             else:
                 self._json(409, r | {"erro": r["texto"]})
         elif rota == "/api/gpu/renovar":
@@ -1221,14 +1292,14 @@ class Central(BaseHTTPRequestHandler):
     def _ler_corpo(self) -> bytes | None:
         """O corpo do pedido, lido antes de qualquer resposta: recusar sem ler fecha a conexao com dados por ler, e no
         Windows a resposta se perde no caminho (quem pediu ve a conexao cortada em vez do erro). None = passou do
-        limite; o resto e lido e jogado fora, ate 8 vezes o limite."""
+        limite: ate 8 vezes o limite, o corpo e lido e jogado fora; alem disso a recusa sai na hora, sem esperar por ele."""
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = 0
         if n <= LIMITE_DO_CORPO:
             return self.rfile.read(n) if n > 0 else b""
-        resto = min(n, 8 * LIMITE_DO_CORPO)
+        resto = n if n <= 8 * LIMITE_DO_CORPO else 0
         while resto > 0:
             pedaco = self.rfile.read(min(65536, resto))
             if not pedaco:
@@ -1246,7 +1317,7 @@ class Central(BaseHTTPRequestHandler):
         if bruto is None:
             return self._erro(400, "CAMPO_INVALIDO", "o corpo do pedido passou de 1 MB")
         try:
-            corpo = json.loads(bruto or b"{}")
+            corpo = json.loads((bruto or b"{}").decode("utf-8-sig"))  # so UTF-8: json.loads(bytes) tambem aceitaria UTF-16 e UTF-32
         except Exception:
             return self._erro(400, "JSON_INVALIDO", "JSON invalido")
         if not isinstance(corpo, dict):
@@ -1382,11 +1453,25 @@ class Central(BaseHTTPRequestHandler):
             TRAVA_PERGUNTA.release()
 
 
+class ServidorDaCentral(ThreadingHTTPServer):
+    """So uma Central por porta. O padrao do Python pede SO_REUSEADDR, que no Windows deixa outro programa abrir a mesma
+    porta ao mesmo tempo: duas Centrais atenderiam, cada uma com as suas reservas."""
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # so existe no Windows
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Central do Cofre (painel no navegador)")
     ap.add_argument("--porta", type=int, default=8070)
     args = ap.parse_args()
-    servidor = ThreadingHTTPServer(("127.0.0.1", args.porta), Central)
+    try:
+        servidor = ServidorDaCentral(("127.0.0.1", args.porta), Central)
+    except OSError as erro:
+        sys.exit(f"A porta {args.porta} ja esta em uso, por outra Central ou por outro programa ({erro.strerror}).")
     threading.Thread(target=_vigiar_comfyui, daemon=True).start()
     print(f"Central do Cofre:  http://127.0.0.1:{args.porta}")
     print("Para parar: Ctrl+C nesta janela (os servicos ligados continuam).", flush=True)

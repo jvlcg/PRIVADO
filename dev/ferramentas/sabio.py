@@ -280,28 +280,50 @@ def http_texto(url: str, timeout: int = 60) -> str:
         return r.read().decode("utf-8", errors="replace")
 
 
+_HOST_POR_NUMERO = re.compile(r"(?:localhost|(\d{1,3}(?:\.\d{1,3}){3})|\[([0-9a-f:.]+)\])(?::\d{1,5})?", re.IGNORECASE)
+
+
 def pedido_local_ok(host: str | None, origem: str | None) -> bool:
     """Para os servidores do cofre: recusa pedidos que um site aberto no navegador faca (o navegador
     manda Origin) e nomes de dominio que apontam para este PC (DNS rebinding). Programas locais, como
-    o Open WebUI, nao mandam Origin e passam."""
+    o Open WebUI, nao mandam Origin e passam. O Host inteiro e conferido: ler so o comeco deixava passar
+    127.0.0.1:8070.site-estranho.example."""
     host = (host or "").strip()
-    nome = host[1:host.find("]")] if host.startswith("[") else host.split(":")[0]
-    if nome != "localhost":
+    achado = _HOST_POR_NUMERO.fullmatch(host)
+    if not achado:
+        return False
+    numero = achado[1] or achado[2]
+    if numero:
         try:
-            ipaddress.ip_address(nome)
+            if ipaddress.ip_address(numero).is_unspecified:  # 0.0.0.0 nao e o endereco de ninguem
+                return False
         except ValueError:
             return False
     return origem is None or origem == f"http://{host}"
 
 
-def servidor_ok(url: str) -> bool:
-    """O servico responde neste endereco? Antes do pedido, confere se a porta esta aberta, com prazo curto: no
-    Windows, uma porta fechada desta maquina leva 2 segundos para recusar a conexao, e a Central pergunta por
-    quatro servicos a cada consulta do estado."""
+def pedido_deste_pc(cabecalhos) -> bool:
+    """A mesma conferencia, a partir dos cabecalhos do pedido: um Host so e no maximo um Origin. Com dois, quem confere
+    le um e quem responde pode usar o outro."""
+    hosts, origens = cabecalhos.get_all("Host") or [], cabecalhos.get_all("Origin") or []
+    return len(hosts) == 1 and len(origens) <= 1 and pedido_local_ok(hosts[0], origens[0] if origens else None)
+
+
+def porta_aberta(url: str) -> bool:
+    """Alguem escuta neste endereco? Com prazo curto: no Windows, uma porta fechada desta maquina leva 2 segundos para
+    recusar a conexao."""
     partes = urllib.parse.urlsplit(url)
     try:
         socket.create_connection((partes.hostname or "127.0.0.1", partes.port or 80), timeout=0.3).close()
+        return True
     except OSError:
+        return False
+
+
+def servidor_ok(url: str) -> bool:
+    """O servico responde neste endereco? Antes do pedido, confere se a porta esta aberta: a Central pergunta por
+    quatro servicos a cada consulta do estado."""
+    if not porta_aberta(url):
         return False
     try:
         abrir(url, timeout=3).close()
