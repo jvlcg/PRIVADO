@@ -234,36 +234,42 @@
    },
    "limite_vram": {
     "6144": {
-     "carga_s": 5.4,
-     "lidos": 608,
-     "leitura_tok_s": 657.6,
-     "gerados": 128,
-     "geracao_tok_s": 12.4,
-     "vram_mb": 4704,
-     "contexto": 8192,
-     "segundos": 11.21,
-     "watts": 235,
-     "wh_por_pergunta": 0.732,
-     "ram_pico_mb": 7960,
-     "quando": "2026-12-23",
      "motor": "llama.cpp b12138",
-     "inteiro": false
+     "quando": "2026-12-31",
+     "carga_s": 5.9,
+     "lidos": 608,
+     "leitura_tok_s": 652.9,
+     "gerados": 128,
+     "geracao_tok_s": 12.6,
+     "leitura_morna_tok_s": 614.0,
+     "geracao_morna_tok_s": 13.5,
+     "vram_mb": 4603,
+     "contexto": 8192,
+     "segundos": 10.99,
+     "watts": 247,
+     "wh_por_pergunta": 0.7543,
+     "ram_pico_mb": 7980,
+     "inteiro": false,
+     "placa_antes_mb": 2153
     },
     "8192": {
-     "carga_s": 5.5,
-     "lidos": 608,
-     "leitura_tok_s": 1177.5,
-     "gerados": 128,
-     "geracao_tok_s": 25.2,
-     "vram_mb": 6722,
-     "contexto": 8192,
-     "segundos": 5.57,
-     "watts": 269,
-     "wh_por_pergunta": 0.416,
-     "ram_pico_mb": 7535,
-     "quando": "2026-12-23",
      "motor": "llama.cpp b12138",
-     "inteiro": false
+     "quando": "2026-12-31",
+     "carga_s": 4.5,
+     "lidos": 608,
+     "leitura_tok_s": 1177.7,
+     "gerados": 128,
+     "geracao_tok_s": 26.6,
+     "leitura_morna_tok_s": 1211.5,
+     "geracao_morna_tok_s": 23.6,
+     "vram_mb": 6725,
+     "contexto": 8192,
+     "segundos": 5.34,
+     "watts": 267,
+     "wh_por_pergunta": 0.3961,
+     "ram_pico_mb": 7540,
+     "inteiro": false,
+     "placa_antes_mb": 1317
     }
    },
    "motores": {
@@ -498,7 +504,7 @@
    "tarefas_do_estudio": {
     "cuda": {
      "motor": "llama.cpp b12138",
-     "quando": "2026-12-23",
+     "quando": "2026-12-31",
      "acertos": 10,
      "total": 10,
      "rodadas": [
@@ -507,10 +513,10 @@
       10
      ],
      "acertos_somados": 30,
-     "segundos": 39.3,
+     "segundos": 37.0,
      "raciocinio": "ligado",
      "limite_de_raciocinio": 600,
-     "ferramentas_versao": 2,
+     "ferramentas_versao": 3,
      "por_tarefa": {
       "T01": 3,
       "T02": 3,
@@ -525,9 +531,25 @@
      },
      "como": "inteiro na placa (papel studio-agente)",
      "revisao": "980b060c40a8539ac159e0501a3e0f66a6365af3",
-     "contrato": "2026.12.5",
+     "contrato": "2026.12.8",
      "fonte": "Estúdio",
      "outras": [
+      {
+       "raciocinio": "ligado",
+       "limite_de_raciocinio": 600,
+       "ferramentas_versao": 2,
+       "acertos": 10,
+       "total": 10,
+       "rodadas": [
+        10,
+        10,
+        10
+       ],
+       "acertos_somados": 30,
+       "segundos": 39.3,
+       "quando": "2026-12-23",
+       "anterior": true
+      },
       {
        "raciocinio": "ligado",
        "limite_de_raciocinio": null,
@@ -649,36 +671,42 @@
    },
    "limite_vram": {
     "4096": {
-     "carga_s": 5.4,
-     "lidos": 608,
-     "leitura_tok_s": 1860.0,
-     "gerados": 128,
-     "geracao_tok_s": 53.8,
-     "vram_mb": 2730,
-     "contexto": 8192,
-     "segundos": 2.69,
-     "watts": 276,
-     "wh_por_pergunta": 0.2063,
-     "ram_pico_mb": 3460,
-     "quando": "2026-12-23",
      "motor": "llama.cpp b12138",
-     "inteiro": false
+     "quando": "2026-12-31",
+     "carga_s": 3.8,
+     "lidos": 608,
+     "leitura_tok_s": 1659.4,
+     "gerados": 128,
+     "geracao_tok_s": 54.7,
+     "leitura_morna_tok_s": 2621.3,
+     "geracao_morna_tok_s": 54.0,
+     "vram_mb": 2674,
+     "contexto": 8192,
+     "segundos": 2.71,
+     "watts": 267,
+     "wh_por_pergunta": 0.201,
+     "ram_pico_mb": 3464,
+     "inteiro": false,
+     "placa_antes_mb": 2189
     },
     "6144": {
+     "motor": "llama.cpp b12138",
+     "quando": "2026-12-31",
      "carga_s": 2.1,
      "lidos": 608,
-     "leitura_tok_s": 3394.3,
+     "leitura_tok_s": 3446.3,
      "gerados": 128,
-     "geracao_tok_s": 112.4,
-     "vram_mb": 3274,
+     "geracao_tok_s": 115.5,
+     "leitura_morna_tok_s": 4833.1,
+     "geracao_morna_tok_s": 115.2,
+     "vram_mb": 3293,
      "contexto": 8192,
-     "segundos": 1.31,
-     "watts": 189,
-     "wh_por_pergunta": 0.0689,
-     "ram_pico_mb": 3415,
-     "quando": "2026-12-23",
-     "motor": "llama.cpp b12138",
-     "inteiro": true
+     "segundos": 1.3,
+     "watts": 193,
+     "wh_por_pergunta": 0.0697,
+     "ram_pico_mb": 3414,
+     "inteiro": true,
+     "placa_antes_mb": 2168
     }
    },
    "motores": {
@@ -2231,20 +2259,23 @@
    },
    "limite_vram": {
     "4096": {
-     "carga_s": 1.8,
+     "motor": "llama.cpp b12138",
+     "quando": "2026-12-31",
+     "carga_s": 1.5,
      "lidos": 608,
-     "leitura_tok_s": 4639.6,
+     "leitura_tok_s": 4769.3,
      "gerados": 128,
-     "geracao_tok_s": 195.5,
-     "vram_mb": 1767,
+     "geracao_tok_s": 199.4,
+     "leitura_morna_tok_s": 7377.5,
+     "geracao_morna_tok_s": 197.8,
+     "vram_mb": 1761,
      "contexto": 8192,
      "segundos": 0.78,
-     "watts": 156,
-     "wh_por_pergunta": 0.034,
+     "watts": 159,
+     "wh_por_pergunta": 0.0346,
      "ram_pico_mb": 2025,
-     "quando": "2026-12-23",
-     "motor": "llama.cpp b12138",
-     "inteiro": true
+     "inteiro": true,
+     "placa_antes_mb": 2183
     }
    },
    "processador_fios": {
@@ -2284,19 +2315,19 @@
    "tarefas_do_estudio": {
     "cuda": {
      "motor": "llama.cpp b12138",
-     "quando": "2026-12-23",
+     "quando": "2026-12-31",
      "acertos": 10,
      "total": 10,
      "rodadas": [
       10,
-      9,
+      10,
       10
      ],
-     "acertos_somados": 29,
-     "segundos": 79.9,
+     "acertos_somados": 30,
+     "segundos": 35.7,
      "raciocinio": "ligado",
      "limite_de_raciocinio": 600,
-     "ferramentas_versao": 2,
+     "ferramentas_versao": 3,
      "por_tarefa": {
       "T01": 3,
       "T02": 3,
@@ -2305,15 +2336,31 @@
       "T05": 3,
       "T06": 3,
       "T07": 3,
-      "T08": 2,
+      "T08": 3,
       "T09": 3,
       "T10": 3
      },
      "como": "inteiro na placa (pedido pelo id, em teste)",
      "revisao": "675cff42a74c774d6cb76f76d8eacb49b48c9b93",
-     "contrato": "2026.12.5",
+     "contrato": "2026.12.8",
      "fonte": "Estúdio",
      "outras": [
+      {
+       "raciocinio": "ligado",
+       "limite_de_raciocinio": 600,
+       "ferramentas_versao": 2,
+       "acertos": 10,
+       "total": 10,
+       "rodadas": [
+        10,
+        9,
+        10
+       ],
+       "acertos_somados": 29,
+       "segundos": 79.9,
+       "quando": "2026-12-23",
+       "anterior": true
+      },
       {
        "raciocinio": "ligado",
        "limite_de_raciocinio": null,
@@ -2366,6 +2413,69 @@
      "pediu_o_que_nao_existe": 0,
      "ferramentas_versao": 2,
      "fonte": "Estúdio"
+    }
+   },
+   "jeitos": {
+    "gemma-4-e2b-processador": {
+     "motor": "llama.cpp b12138",
+     "quando": "2026-12-31",
+     "carga_s": 6.3,
+     "lidos": 608,
+     "leitura_tok_s": 239.1,
+     "gerados": 128,
+     "geracao_tok_s": 33.6,
+     "leitura_morna_tok_s": 251.7,
+     "geracao_morna_tok_s": 34.1,
+     "vram_mb": 0,
+     "contexto": 8192,
+     "segundos": 6.37,
+     "watts": 213,
+     "wh_por_pergunta": 0.3767,
+     "ram_pico_mb": 3830,
+     "jeito": "processador"
+    },
+    "gemma-4-e2b-placa-4gb": {
+     "motor": "llama.cpp b12138",
+     "quando": "2026-12-31",
+     "carga_s": 3.5,
+     "lidos": 608,
+     "leitura_tok_s": 2505.1,
+     "gerados": 128,
+     "geracao_tok_s": 100.8,
+     "leitura_morna_tok_s": 4989.4,
+     "geracao_morna_tok_s": 108.6,
+     "vram_mb": 2685,
+     "contexto": 8192,
+     "segundos": 1.55,
+     "watts": 240,
+     "wh_por_pergunta": 0.1032,
+     "ram_pico_mb": 2032,
+     "inteiro": false,
+     "placa_antes_mb": 1316,
+     "jeito": "cuda",
+     "limite_vram_mb": 4096
+    },
+    "gemma-4-e2b-placa-4gb-ocupada": {
+     "motor": "llama.cpp b12138",
+     "quando": "2026-12-31",
+     "carga_s": 12.6,
+     "lidos": 608,
+     "leitura_tok_s": 1072.7,
+     "gerados": 128,
+     "geracao_tok_s": 29.1,
+     "leitura_morna_tok_s": 1396.6,
+     "geracao_morna_tok_s": 30.1,
+     "vram_mb": 1489,
+     "contexto": 8192,
+     "segundos": 4.94,
+     "watts": 219,
+     "wh_por_pergunta": 0.3004,
+     "ram_pico_mb": 2035,
+     "inteiro": false,
+     "placa_antes_mb": 1316,
+     "jeito": "cuda",
+     "limite_vram_mb": 4096,
+     "ocupado_mb": 1400
     }
    }
   },
@@ -2431,20 +2541,23 @@
    },
    "limite_vram": {
     "4096": {
+     "motor": "llama.cpp b12138",
+     "quando": "2026-12-31",
      "carga_s": 2.4,
      "lidos": 779,
-     "leitura_tok_s": 2050.8,
+     "leitura_tok_s": 1810.6,
      "gerados": 128,
-     "geracao_tok_s": 14.7,
-     "vram_mb": 3397,
+     "geracao_tok_s": 11.5,
+     "leitura_morna_tok_s": 932.7,
+     "geracao_morna_tok_s": 9.6,
+     "vram_mb": 2682,
      "contexto": 8192,
-     "segundos": 9.04,
-     "watts": 227,
-     "wh_por_pergunta": 0.5699,
-     "ram_pico_mb": 3311,
-     "quando": "2026-12-23",
-     "motor": "llama.cpp b12138",
-     "inteiro": false
+     "segundos": 11.52,
+     "watts": 242,
+     "wh_por_pergunta": 0.7746,
+     "ram_pico_mb": 4099,
+     "inteiro": false,
+     "placa_antes_mb": 1278
     }
    },
    "raciocinio": {
@@ -2548,38 +2661,42 @@
    },
    "limite_vram": {
     "6144": {
-     "carga_s": 4.9,
-     "lidos": 608,
-     "leitura_tok_s": 731.7,
-     "gerados": 128,
-     "geracao_tok_s": 13.2,
-     "vram_mb": 4806,
-     "contexto": 8192,
-     "segundos": 10.47,
-     "watts": 218,
-     "wh_por_pergunta": 0.6342,
-     "ram_pico_mb": 8223,
-     "placa_antes_mb": 1063,
-     "quando": "2026-12-23",
      "motor": "llama.cpp b12138",
-     "inteiro": false
+     "quando": "2026-12-31",
+     "carga_s": 6.2,
+     "lidos": 608,
+     "leitura_tok_s": 705.3,
+     "gerados": 128,
+     "geracao_tok_s": 13.1,
+     "leitura_morna_tok_s": 526.6,
+     "geracao_morna_tok_s": 12.7,
+     "vram_mb": 4650,
+     "contexto": 8192,
+     "segundos": 10.59,
+     "watts": 239,
+     "wh_por_pergunta": 0.7034,
+     "ram_pico_mb": 8264,
+     "inteiro": false,
+     "placa_antes_mb": 2155
     },
     "8192": {
-     "carga_s": 4.8,
-     "lidos": 608,
-     "leitura_tok_s": 1130.9,
-     "gerados": 128,
-     "geracao_tok_s": 24.6,
-     "vram_mb": 6810,
-     "contexto": 8192,
-     "segundos": 5.71,
-     "watts": 253,
-     "wh_por_pergunta": 0.4015,
-     "ram_pico_mb": 7818,
-     "placa_antes_mb": 1063,
-     "quando": "2026-12-23",
      "motor": "llama.cpp b12138",
-     "inteiro": false
+     "quando": "2026-12-31",
+     "carga_s": 5.1,
+     "lidos": 608,
+     "leitura_tok_s": 1093.5,
+     "gerados": 128,
+     "geracao_tok_s": 23.7,
+     "leitura_morna_tok_s": 1058.8,
+     "geracao_morna_tok_s": 23.5,
+     "vram_mb": 6685,
+     "contexto": 8192,
+     "segundos": 5.93,
+     "watts": 261,
+     "wh_por_pergunta": 0.4302,
+     "ram_pico_mb": 7839,
+     "inteiro": false,
+     "placa_antes_mb": 1271
     }
    },
    "motores": {
@@ -2710,7 +2827,7 @@
    "tarefas_do_estudio": {
     "cuda": {
      "motor": "llama.cpp b12138",
-     "quando": "2026-12-23",
+     "quando": "2026-12-31",
      "acertos": 10,
      "total": 10,
      "rodadas": [
@@ -2719,10 +2836,10 @@
       10
      ],
      "acertos_somados": 30,
-     "segundos": 64.1,
+     "segundos": 64.5,
      "raciocinio": "ligado",
      "limite_de_raciocinio": 600,
-     "ferramentas_versao": 2,
+     "ferramentas_versao": 3,
      "por_tarefa": {
       "T01": 3,
       "T02": 3,
@@ -2737,8 +2854,26 @@
      },
      "como": "inteiro na placa (pedido pelo id, em teste)",
      "revisao": "29d097773436b69ff9feafd636ab4cf873786537",
-     "contrato": "2026.12.5",
-     "fonte": "Estúdio"
+     "contrato": "2026.12.8",
+     "fonte": "Estúdio",
+     "outras": [
+      {
+       "raciocinio": "ligado",
+       "limite_de_raciocinio": 600,
+       "ferramentas_versao": 2,
+       "acertos": 10,
+       "total": 10,
+       "rodadas": [
+        10,
+        10,
+        10
+       ],
+       "acertos_somados": 30,
+       "segundos": 64.1,
+       "quando": "2026-12-23",
+       "anterior": true
+      }
+     ]
     }
    }
   },

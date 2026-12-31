@@ -1,4 +1,4 @@
-# Contrato do Cofre, versão 2026.12.8
+# Contrato do Cofre, versão 2026.12.9
 
 Gerado por `dev\ferramentas\contrato.py --gravar`. Não edite à mão: mude o `contrato.py` e gere de novo. A Central serve o mesmo conteúdo em `GET /api/contrato`.
 
@@ -21,7 +21,7 @@ O contrato reduzido ao que o produto leva está em `docs\CONTRATO-DE-BOLSO.md`.
 - Com modo_jogo verdadeiro, não ligue nada e não use a placa de vídeo.
 - Desligue ou descarregue só o que você ligou ou carregou.
 - A reserva da placa é um acordo entre programas: o servidor de modelos não a consulta. Numa reserva para trabalho fora do servidor de modelos (render, transcrição), não chame o modelo enquanto ela durar.
-- Rodada longa com um modelo (testes, medidas, uma sessão do agente que não pode parar no meio): reserve o tamanho dele (vram_mb, em /api/modelos) antes de carregá-lo, diga o motivo, renove enquanto durar e libere no fim. Os outros programas esperam pelo tente_em_s.
+- Rodada longa com um modelo (testes, medidas, uma sessão do agente que não pode parar no meio): reserve o tamanho dele (vram_mb, em /api/modelos) antes de carregá-lo, diga o motivo, renove enquanto durar e libere no fim. Um jeito em teste só no processador tem vram_mb zero: não há o que reservar. Os outros programas esperam pelo tente_em_s.
 - Sem reserva, um modelo parado pode sair da memória a pedido de outro programa. Ele volta sozinho no pedido seguinte; só o tempo de carga se perde.
 - Antes de um pedido que vai carregar modelo (carregado falso em /api/modelos), olhe /api/gpu: havendo reserva de outro programa e o modelo não cabendo em disponivel_mb, espere a reserva vencer.
 - Modelos em teste (em_teste em /api/modelos) são pedidos pelo id, um por vez, e descarregados no fim com /api/descarregar. Eles saem da lista sem aviso de quebra.
@@ -82,6 +82,7 @@ Resposta:
 - `modo_jogo`: verdadeiro ou falso
 - `placa`: {vram_usada_gb, vram_total_gb, watts} ou nulo, com até 10 s de atraso
 - `memoria`: {ram_livre_gb, ram_total_gb}
+- `motor`: o motor de IA em uso e a versão dele, como nas medidas da lista (ex.: llama.cpp b12138); nulo se não deu para ler
 - `reservas_gpu`: [{quem, vram_mb, prioridade, motivo, expira_em}]
 - `pc_w`: consumo estimado do computador, em watts
 
@@ -99,7 +100,7 @@ Resposta:
 - `modelo`: {id, nome, parametros, quantizacao, formato, bytes, licenca, contexto, ferramentas, imagem, dimensao, vram_mb, medido_em, estado, carregado}
 - `estado`: unloaded, loading, loaded ou sleeping; nulo se o servidor de modelos não serve o modelo ou está desligado
 - `carregado`: verdadeiro só com estado loaded
-- `em_teste`: [modelo]: candidatos baixados, fora dos papéis, que o servidor de modelos serve pelo id
+- `em_teste`: [modelo]: modelos baixados, fora dos papéis do contrato, que o servidor de modelos serve pelo id para quem quiser medi-los. Um deles pode ser o mesmo modelo servido de outro jeito: aí traz variante_de (o id do modelo), jeito (processador ou cuda), limite_vram_mb (a placa imitada, ou nulo), ocupado_mb (quanto dessa placa está com outro programa, ou nulo) e inteiro (se ele coube inteiro nela; nulo sem medida ou só no processador), e vram_mb e medido_em são a medida desse jeito. Peça o de placa imitada sem outro modelo na memória. Para mandar a nota de um jeito, escreva o id dele em modelo
 - `servindo`: o id que responde pelo nome do papel agora; nulo com o chat desligado
 - `apelido_em_dia`: falso depois de uma troca de modelo, até o chat reiniciar: nesse intervalo use modelo.id
 
@@ -308,6 +309,11 @@ Confira contrato a cada uso. Se for mais novo que o último que você testou, le
 
 | Data | Versão | Quebra | Mudança |
 | --- | --- | --- | --- |
+| 2026-12-31 | 2026.12.9 | não | GET /api/estado traz motor: o motor de IA do servidor de modelos e a versão dele, escrito como nas medidas da lista (por exemplo, llama.cpp b12138), ou nulo se não deu para saber. Com o chat ligado, é o do servidor que está respondendo; desligado, o que ele vai usar quando ligar. É o que vai no campo motor do arquivo de uma prova. Pedido do Estúdio. |
+| 2026-12-31 | 2026.12.9 | não | GET /api/modelos: em_teste pode trazer o mesmo modelo servido de outro jeito, com id próprio. variante_de diz de qual modelo e jeito diz como ele roda (processador ou cuda, os nomes da lista). Na placa, limite_vram_mb diz a placa imitada, em MiB, e ocupado_mb diz quanto dela está com outro programa. vram_mb, medido_em e inteiro são a medida do próprio jeito. Hoje, para o Estúdio tirar a nota das tarefas: o Gemma 4 E2B só no processador, como numa placa de 4 GB e como numa placa de 4 GB com 1.400 MiB ocupados (o render dele), os três com a parte de imagem e contexto de 8.192. No arquivo da nota, escreva em modelo o id do jeito: ela fica guardada na medida dele, na lista única (variante com o mesmo nome), e a do modelo inteiro não muda. |
+| 2026-12-31 | 2026.12.9 | não | Lista única: regras.folga_mb.aplicativos.estudio passou de 1.300 para 1.400 MiB, a pedido do Estúdio: o maior pico que ele mediu no render foi 1.323 MiB. Nenhuma indicação muda. |
+| 2026-12-31 | 2026.12.9 | não | GET /api/modelos: em_teste traz também o gemma-4-e4b e o gemma-4-26b-a4b-qat, para o Estúdio medir de novo. O servidor de modelos sempre os serviu pelo id; como são papéis do laboratório, o contrato não os mostrava. Na lista única, a situacao dos dois passa a em teste. |
+| 2026-12-31 | 2026.12.9 | não | Lista única: tarefas_do_estudio do gemma-4-12b-qat, do gemma-4-12b-qat-google e do gemma-4-e2b agora é a nota da versão 3 das ferramentas do Diretor (ferramentas_versao 3), 30 de 30 nos três. As das versões anteriores continuam em outras. O gemma-4-e4b e o gemma-4-26b-a4b-qat seguem com a da versão 2: ela ainda ordena, mas não vale como prova para quem usa a versão 3. |
 | 2026-12-27 | 2026.12.8 | sim | Lista única: regras.empate.no_teto ganhou o critério inteiro, na frente: ["inteiro", "maior", "velocidade"], como o Estúdio pediu. Com as notas no teto, vêm primeiro os modelos que cabem inteiros na placa; os divididos com a RAM vêm depois. Se nenhum do grupo cabe inteiro, a prova e o no_teto não valem: vale desempate, o que ocupa menos memória. Quem aplica o desempate precisa aplicar o critério novo. |
 | 2026-12-27 | 2026.12.8 | sim | Lista única: mudou o passo do desempate que põe na frente quem tem prova. O campo novo regras.empate.prova_vale_para diz que a prova só conta para o mesmo jeito de rodar e o mesmo modo, inteiro na placa ou dividido com a RAM: a nota do 26B, feita com ele dividido numa placa de 12 GB, não é prova dele inteiro numa de 24 GB. prova_de, prova_da_maquina e prova_inteira, que aplicar_cortes devolve, falam agora da nota das tarefas, a que desempata; antes falavam da primeira prova usada. |
 | 2026-12-27 | 2026.12.8 | sim | A Central confere mais o pedido. O corpo é só em UTF-8: em UTF-16, vem 400 JSON_INVALIDO. Texto com quebra de linha ou outra letra de controle no meio recebe 400 CAMPO_INVALIDO: quem manda motivo em duas linhas precisa juntá-las. Host que só começa com o endereço certo, ou dois cabeçalhos Host ou Origin, recebe 403 ORIGEM. |

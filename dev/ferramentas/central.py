@@ -210,6 +210,7 @@ def estado() -> dict:
         "falhou": sorted(n for n, t in LIGANDO.items() if agora - t >= ESPERA_LIGAR),
         "placa": p,
         "memoria": memoria(),
+        "motor": motor_em_uso(ligados["chat"]),
         "modelos": modelos_na_memoria() if ligados["chat"] else [],
         "modo_jogo": MODO_JOGO.exists(),
         "troca": troca_em_andamento(),
@@ -227,6 +228,18 @@ def estado() -> dict:
                     "wh_modos": {m: float(((e.get("tarefas") or {}).get(v["tarefa"]) or {}).get("wh") or 0)
                                  for m, v in tarefas.MODOS.items()}},
     }
+
+
+def motor_em_uso(chat_ligado: bool) -> str | None:
+    """O motor de IA do servidor de modelos, e a versao dele: e o que vai no campo motor do arquivo de uma prova. Com o chat
+    ligado, quem diz e o proprio servidor: trocar o motor so vale na proxima partida, e ate la quem responde e o antigo."""
+    if not chat_ligado:
+        return medir.motor_em_uso()
+    try:
+        versao = re.match(r"b\d+", str(sabio.http_json(f"{sabio.LLM}/props", timeout=3).get("build_info")))
+    except Exception:
+        return None
+    return f"llama.cpp {versao[0]}" if versao else None
 
 
 def sugestoes(texto: str) -> dict:
@@ -749,12 +762,29 @@ def modelos_do_contrato(todos: bool = False) -> dict:
                       "rota": contrato.ROTA_DO_PAPEL.get((cat.get(ident) or {}).get("tipo"), "/v1/chat/completions"),
                       "modelo": _capacidades(ident, cat, est, med, estados),
                       "servindo": atual, "apelido_em_dia": None if servindo is None else atual == ident})
-    # Modelos em teste: baixados, fora dos papeis, servidos pelo id para quem quiser medi-los ("teste": true no catalogo).
+    # Modelos em teste: baixados, fora dos papeis do contrato, servidos pelo id para quem quiser medi-los ("teste": true no catalogo).
     feitos = papeis.baixados()
     em_teste = [_capacidades(i, cat, est, med, estados) for i, m in cat.items()
                 if m.get("teste") is True and m.get("motor") == "llama.cpp" and i in feitos]
+    # E os jeitos em teste: o mesmo modelo, de outro jeito, com id proprio ("jeitos_em_teste" no catalogo).
+    em_teste += [_capacidades_do_jeito(i, j, cat, est, med, estados) for i, j in papeis.jeitos_em_teste().items() if j["de"] in feitos]
     return {"contrato": contrato.VERSAO, "papeis_rev": contrato.papeis_rev(), "chat_ligado": servindo is not None, "papeis": saida,
             "em_teste": em_teste}
+
+
+def _capacidades_do_jeito(ident: str, j: dict, cat: dict, est: dict, med: dict, estados: dict[str, str]) -> dict:
+    """Um jeito em teste: o que o modelo e, mais como ele roda neste id. vram_mb, medido_em e inteiro sao a medida do proprio jeito
+    (medir.py ID), nunca a do modelo: em 31/12/2026 o E2B ocupava 3.005 MB inteiro e 2.662 como numa placa de 4 GB."""
+    base = _capacidades(j["de"], cat, est, med, estados)
+    medida = ((med.get(j["de"]) or {}).get("jeitos") or {}).get(ident) or {}
+    limite, ocupado = j["limite_vram_mb"], j["ocupado_mb"]
+    como = "só no processador" if j["jeito"] == "processador" else f"como numa placa de {limite // 1024} GB" if limite else "na placa"
+    if ocupado:
+        como += f" com {ocupado:,} MB ocupados por outro programa".replace(",", ".")
+    return base | {"id": ident, "nome": f"{base['nome']}: {como}", "contexto": j["contexto"],
+                   "vram_mb": medida.get("vram_mb"), "medido_em": medida.get("quando"), "inteiro": medida.get("inteiro"),
+                   "estado": estados.get(ident), "carregado": estados.get(ident) == "loaded",
+                   "variante_de": j["de"], "jeito": j["jeito"], "limite_vram_mb": limite, "ocupado_mb": ocupado}
 
 
 def fichas() -> dict:
@@ -790,8 +820,11 @@ def medir_papel(papel: str, modelo: str) -> tuple[int, dict]:
         if papel not in {p["id"] for p in papeis.ler()}:
             return 404, {"erro": f"papel desconhecido: {papel}", "codigo": "NAO_ENCONTRADO"}
         modelo = papeis.modelo(papel)
-    m = papeis.catalogo().get(modelo)
-    if not m or modelo not in papeis.baixados():
+    # Um jeito em teste e medido pelo id dele; o que ele e (de conversa ou de busca) vem do modelo de que ele e um jeito.
+    jeito = papeis.jeitos_em_teste().get(modelo)
+    de = jeito["de"] if jeito else modelo
+    m = papeis.catalogo().get(de)
+    if not m or de not in papeis.baixados():
         return 404, {"erro": f"modelo desconhecido ou não baixado: {modelo}", "codigo": "NAO_ENCONTRADO"}
     if m.get("motor") != "llama.cpp":
         return 400, {"erro": f"{modelo} não roda no servidor de modelos (motor {m.get('motor')})", "codigo": "CAMPO_INVALIDO"}
@@ -801,8 +834,9 @@ def medir_papel(papel: str, modelo: str) -> tuple[int, dict]:
     if servidor is None:
         return 409, {"erro": "O servidor de modelos está desligado: ligue com /api/ligar {servico: chat}.", "codigo": "SERVICO_DESLIGADO"}
     if modelo not in servidor[1]:
-        return 409, {"erro": f"O servidor de modelos não serve {modelo}: ele está baixado, mas fora dos papéis e sem a marca de teste.",
-                     "codigo": "NAO_SERVIDO"}
+        porque = ("ele abriu com a placa em uso, e não deu para imitar uma menor. Desligue e ligue o chat com a placa livre" if jeito
+                  else "ele está baixado, mas fora dos papéis e sem a marca de teste")
+        return 409, {"erro": f"O servidor de modelos não serve {modelo}: {porque}.", "codigo": "NAO_SERVIDO"}
     if not TRAVA_PERGUNTA.acquire(blocking=False):
         return 409, {"erro": "Outra pergunta ou medida está em andamento.", "codigo": "OCUPADO", "tente_em_s": 30}
     try:
@@ -889,19 +923,20 @@ def _respondendo(modelo: str) -> bool:
     return _amostra_de_uso().get(modelo, (False, ()))[0]
 
 
-def _ocupado(janela: float = JANELA_DE_USO_S) -> bool:
-    """Algum modelo do chat esta em uso? Vale a Central no meio de uma pergunta, um modelo respondendo agora e um
+def _ocupado(so: set[str] | None = None, janela: float = JANELA_DE_USO_S) -> bool:
+    """Algum modelo do chat (ou so destes) esta em uso? Vale a Central no meio de uma pergunta, um modelo respondendo agora e um
     modelo que atendeu outro pedido durante a janela de observacao: um agente fica um instante parado entre um passo
     e o seguinte, e tirar o modelo nessa hora quebraria a tarefa no meio."""
     if TRAVA_PERGUNTA.locked():
         return True
-    antes = _amostra_de_uso()
+    amostra = lambda: {m: uso for m, uso in _amostra_de_uso().items() if so is None or m in so}  # noqa: E731
+    antes = amostra()
     if any(respondendo for respondendo, _ in antes.values()):
         return True
     if not antes or janela <= 0:
         return False
     time.sleep(janela)
-    depois = _amostra_de_uso()
+    depois = amostra()
     return any(respondendo or tarefas_vistas != antes.get(modelo, (False, tarefas_vistas))[1]
                for modelo, (respondendo, tarefas_vistas) in depois.items())
 
@@ -909,10 +944,18 @@ def _ocupado(janela: float = JANELA_DE_USO_S) -> bool:
 def _liberavel_mb(modelos: list[dict]) -> int:
     """Teto do que tirar estes modelos da memoria devolveria: o medido (catalogo\\medidas.json) com folga, ou o
     tamanho do arquivo com folga maior. De proposito generoso: so serve para nao descarregar a toa."""
-    cat, med = papeis.catalogo(), medir.ler_medidas().get("modelos") or {}
+    cat, med, em_teste = papeis.catalogo(), medir.ler_medidas().get("modelos") or {}, papeis.jeitos_em_teste()
     total = 0
     for m in modelos:
-        medido = _medida_na_placa(med.get(m["id"])).get("vram_mb")
+        j = em_teste.get(m["id"])
+        if j and j["jeito"] == "processador":
+            continue
+        if j:  # a medida do proprio jeito; sem ela, o que a placa imitada deixa para o modelo
+            medido = (((med.get(j["de"]) or {}).get("jeitos") or {}).get(m["id"]) or {}).get("vram_mb") \
+                or (j["limite_vram_mb"] - medir.FOLGA_DE_PLACA_IMITADA_MB - (j["ocupado_mb"] or 0) if j["limite_vram_mb"]
+                    else _medida_na_placa(med.get(j["de"])).get("vram_mb"))
+        else:
+            medido = _medida_na_placa(med.get(m["id"])).get("vram_mb")
         total += int(medido * 1.15) if medido else int(float((cat.get(m["id"]) or {}).get("tamanho_gb") or 4) * 1024 * 1.4)
     return total
 
@@ -992,11 +1035,13 @@ def gpu_reservar(quem: str, vram_mb: int, prioridade: int = 5, motivo: str = "",
         return recusa("SEM_VRAM", f"Pedido maior que a placa ({total_mb} MB).", [], None)
     descarregados: list[str] = []
     if e["disponivel_mb"] < vram_mb and pode_descarregar and prioridade >= PRIORIDADE_DESCARREGA:
-        modelos = na_placa(modelos_na_memoria())  # um modelo dormindo ja devolveu a memoria: tira-lo nao ajuda
+        # Um modelo dormindo ja devolveu a memoria, e um jeito so no processador nunca a pegou: tira-los nao ajuda.
+        em_teste = papeis.jeitos_em_teste()
+        modelos = [m for m in na_placa(modelos_na_memoria()) if (em_teste.get(m["id"]) or {}).get("jeito") != "processador"]
         guardado = comfyui_guardado_mb() if comfyui_fila() == 0 else 0  # so o ComfyUI parado cede o que guarda
         teto = total_mb - FOLGA_VRAM_MB - max(e["usada_mb"] - _liberavel_mb(modelos) - guardado, e["reservado_mb"])
         if teto >= vram_mb:  # so mexe no que esta na memoria quando isso resolve
-            if prioridade < PRIORIDADE_URGENTE and modelos and _ocupado():
+            if prioridade < PRIORIDADE_URGENTE and modelos and _ocupado({m["id"] for m in modelos}):
                 return recusa("OCUPADO", "Um modelo está em uso agora: tente de novo em instantes.", [], TENTE_DE_NOVO_S)
             tamanho = lambda m: _liberavel_mb([m])  # noqa: E731
             falta = vram_mb - e["disponivel_mb"]

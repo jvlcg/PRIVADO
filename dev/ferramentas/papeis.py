@@ -13,6 +13,7 @@ O arquivo e lido a cada consulta (e pequeno): uma troca vale sem reiniciar a Cen
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 
@@ -72,6 +73,45 @@ def resolver(valor):
 
 def catalogo() -> dict[str, dict]:
     return {m["id"]: m for m in _json(CATALOGO).get("modelos") or [] if isinstance(m, dict) and m.get("id")}
+
+
+JEITOS_EM_TESTE = ("processador", "cuda")   # o que o servidor de modelos do laboratorio sabe fazer, com os nomes da lista unica
+_ID_DE_JEITO = re.compile(r"[a-z0-9][a-z0-9.-]{2,63}")
+PLACA_IMITADA_MINIMA_MB = 2048   # abaixo disso nao sobra placa para o modelo: e o mesmo que so no processador
+
+
+def _numero_inteiro(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def jeitos_em_teste() -> dict[str, dict]:
+    """O mesmo modelo servido de outro jeito, com id proprio, para quem quiser medi-lo: {id: {"de": id do modelo, "jeito":
+    "processador" ou "cuda", "contexto": tokens, "limite_vram_mb": a placa imitada ou None, "ocupado_mb": quanto dessa placa esta com
+    outro programa ou None}}. Vem de "jeitos_em_teste", em cada modelo do catalogo. O que esta mal escrito fica de fora, e um id
+    nunca repete o de um modelo, o de um papel nem o de outro jeito. A medida de cada um fica em medidas.json, em "jeitos"."""
+    cat = catalogo()
+    tomados = set(cat) | {p["id"] for p in ler()}
+    saida: dict[str, dict] = {}
+    for base, m in cat.items():
+        if m.get("motor") != "llama.cpp":
+            continue
+        for j in m.get("jeitos_em_teste") or []:
+            if not isinstance(j, dict):
+                continue
+            ident, jeito, limite = j.get("id"), j.get("jeito"), j.get("limite_vram_mb")
+            ocupado, contexto = j.get("ocupado_mb"), j.get("contexto", m.get("contexto"))
+            if not isinstance(ident, str) or not _ID_DE_JEITO.fullmatch(ident) or ident in tomados or jeito not in JEITOS_EM_TESTE:
+                continue
+            if not _numero_inteiro(contexto) or contexto < 1024:
+                continue
+            if limite is not None and (jeito != "cuda" or not _numero_inteiro(limite) or limite < PLACA_IMITADA_MINIMA_MB):
+                continue
+            # Ocupar parte da placa so faz sentido numa placa imitada, e o que sobra dela ainda tem de ser uma placa.
+            if ocupado is not None and (limite is None or not _numero_inteiro(ocupado) or ocupado <= 0 or limite - ocupado < PLACA_IMITADA_MINIMA_MB):
+                continue
+            tomados.add(ident)
+            saida[ident] = {"de": base, "jeito": jeito, "contexto": contexto, "limite_vram_mb": limite, "ocupado_mb": ocupado}
+    return saida
 
 
 def baixados() -> set[str]:

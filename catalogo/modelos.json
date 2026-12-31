@@ -80,10 +80,10 @@
       "no_teto": ["inteiro", "maior", "velocidade"]
     },
     "folga_mb": {
-      "nota": "Pedido do Estúdio em 23/12/2026. O modelo conta como inteiro numa placa quando a memória de uma medida inteira dele, de qualquer variante daquele jeito de rodar, mais as três folgas, cabe nela; ele abre com o contexto dessa medida. As folgas: a do sistema (a tela do Windows), a do motor (o que o llama.cpp deixa livre) e a do aplicativo que usa a placa ao mesmo tempo. O render do Estúdio ocupa até 1,3 GB (medido por ele). Por isso, em placa de 6 GB, o Cofre indica o E4B e o Estúdio, o E2B.",
+      "nota": "Pedido do Estúdio em 23/12/2026. O modelo conta como inteiro numa placa quando a memória de uma medida inteira dele, de qualquer variante daquele jeito de rodar, mais as três folgas, cabe nela; ele abre com o contexto dessa medida. As folgas: a do sistema (a tela do Windows), a do motor (o que o llama.cpp deixa livre) e a do aplicativo que usa a placa ao mesmo tempo. O maior pico que o Estúdio mediu no render foi 1.323 MB, e em 29/12/2026 ele pediu 1.400. Por isso, em placa de 6 GB, o Cofre indica o E4B e o Estúdio, o E2B.",
       "sistema": 600,
       "motor": 1024,
-      "aplicativos": { "cofre": 0, "estudio": 1300 }
+      "aplicativos": { "cofre": 0, "estudio": 1400 }
     }
   },
   "observar_orgs": [
@@ -305,7 +305,8 @@
       "contexto": 32768,
       "prioridade": 1,
       "local": "nucleo",
-      "status": "baixar"
+      "status": "baixar",
+      "teste": true
     },
     {
       "id": "gemma-4-12b-qat",
@@ -617,7 +618,8 @@
       "contexto": 32768,
       "prioridade": 2,
       "local": "nucleo",
-      "status": "baixar"
+      "status": "baixar",
+      "teste": true
     },
     {
       "id": "gemma-4-e2b",
@@ -638,6 +640,26 @@
       "licenca": "apache-2.0",
       "motor": "llama.cpp",
       "contexto": 32768,
+      "jeitos_em_teste": [
+       {
+        "id": "gemma-4-e2b-processador",
+        "jeito": "processador",
+        "contexto": 8192
+       },
+       {
+        "id": "gemma-4-e2b-placa-4gb",
+        "jeito": "cuda",
+        "limite_vram_mb": 4096,
+        "contexto": 8192
+       },
+       {
+        "id": "gemma-4-e2b-placa-4gb-ocupada",
+        "jeito": "cuda",
+        "limite_vram_mb": 4096,
+        "ocupado_mb": 1400,
+        "contexto": 8192
+       }
+      ],
       "prioridade": 3,
       "local": "nucleo",
       "status": "observar",

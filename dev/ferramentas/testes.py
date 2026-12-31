@@ -26,6 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import urllib.parse  # noqa: E402
 
 import central  # noqa: E402
+import medir  # noqa: E402
+import papeis  # noqa: E402
 import sabio  # noqa: E402
 import tarefas  # noqa: E402
 import tempfile  # noqa: E402
@@ -963,7 +965,10 @@ class ConselhoNaRede(unittest.TestCase):
         status, r = self.pedir(self.daqui, "/api/config")
         self.assertEqual((status, r["deste_pc"]), (200, True))
         self.assertEqual(self.pedir(self.daqui, "/api/agora", {})[0], 200)
+        aberto = threading.Event()
+        self.conselho.subprocess.Popen.side_effect = lambda *a, **k: aberto.set()
         self.assertEqual(self.pedir(self.daqui, "/api/modo-jogo", {})[0], 200)
+        self.assertTrue(aberto.wait(5))                                            # ele responde primeiro e so depois abre o roteiro
         self.conselho.subprocess.Popen.assert_called_once()
 
 
@@ -1070,6 +1075,40 @@ class ReservaDeGpu(unittest.TestCase):
             self.assertEqual(r["codigo"], "SEM_VRAM")
             self.assertIsNone(r["tente_em_s"])                                    # quem segura e a memoria em uso, nao uma reserva
             self.assertTrue(central.gpu_reservar("Studio", 2000, 5, pode_descarregar=False)["ok"])
+
+    JEITOS = {"e2b-cpu": {"de": "gemma-4-e2b", "jeito": "processador", "limite_vram_mb": None, "ocupado_mb": None},
+              "e2b-placa": {"de": "gemma-4-e2b", "jeito": "cuda", "limite_vram_mb": 4096, "ocupado_mb": None},
+              "e2b-ocupada": {"de": "gemma-4-e2b", "jeito": "cuda", "limite_vram_mb": 4096, "ocupado_mb": 1400}}
+
+    def test_o_que_um_jeito_em_teste_devolve_e_a_medida_dele(self):
+        medidas = {"modelos": {"gemma-4-e2b": {"placa": {"vram_mb": 3000}, "jeitos": {"e2b-placa": {"vram_mb": 2000}}}}}
+        with mock.patch.object(papeis, "jeitos_em_teste", return_value=self.JEITOS), mock.patch.object(central.medir, "ler_medidas", return_value=medidas):
+            devolve = {i: central._liberavel_mb([{"id": i}]) for i in self.JEITOS}
+        self.assertEqual(devolve, {"e2b-cpu": 0, "e2b-placa": 2300, "e2b-ocupada": int((4096 - 1624 - 1400) * 1.15)})   # sem medida: o teto dele
+
+    def test_jeito_so_no_processador_nao_e_tirado_nem_segura_a_placa(self):
+        # Ele nao ocupa a placa: tira-lo nao abre espaco, e a rodada de quem o mede quebraria no meio.
+        self.placa["vram_usada_gb"] = 9.0
+        no_ar = [{"id": "e2b-cpu", "estado": "loaded"}, {"id": "gemma-4-12b-qat", "estado": "loaded"}]
+        tirados = []
+
+        def tirar(modelo):
+            tirados.append(modelo)
+            self.placa["vram_usada_gb"] = 1.7
+            return {"ok": True}
+        with mock.patch.object(papeis, "jeitos_em_teste", return_value=self.JEITOS), mock.patch.object(central, "descarregar", side_effect=tirar), \
+             mock.patch.object(central, "modelos_na_memoria", return_value=no_ar), \
+             mock.patch.object(central, "_ocupado", side_effect=lambda so=None, **k: "e2b-cpu" in (so or {"e2b-cpu"})):     # so ele responde agora
+            r = central.gpu_reservar("Studio", 5000, 5)
+            self.assertTrue(r["ok"], r)
+            self.assertEqual((tirados, r["descarregados"]), (["gemma-4-12b-qat"], ["gemma-4-12b-qat"]))
+        # So ele carregado, e quem ocupa a placa e outro programa: o pedido e negado sem mexer em nada.
+        central.RESERVAS.clear()
+        self.placa["vram_usada_gb"] = 5.0
+        with mock.patch.object(papeis, "jeitos_em_teste", return_value=self.JEITOS), mock.patch.object(central, "descarregar") as tirar_nada, \
+             mock.patch.object(central, "modelos_na_memoria", return_value=no_ar[:1]):
+            self.assertEqual(central.gpu_reservar("Studio", 9000, 5)["codigo"], "SEM_VRAM")
+            tirar_nada.assert_not_called()
 
     def test_modelo_respondendo_so_sai_para_pedido_urgente(self):
         modelos, descarregar = self._com_modelo()
@@ -1408,6 +1447,15 @@ class PapeisDoCofre(unittest.TestCase):
 _DE_VERDADE = {nome: getattr(central, nome) for nome in ("_ocupado", "_respondendo", "modelos_na_memoria")}
 
 
+class QuemEstaEmUso(unittest.TestCase):
+    def test_so_o_uso_de_quem_esta_na_placa_segura_a_reserva(self):
+        uso = {"no-processador": (True, ()), "na-placa": (False, ((0, 7),))}
+        with mock.patch.object(central, "_amostra_de_uso", return_value=uso):
+            self.assertTrue(central._ocupado(janela=0))                             # alguem responde agora...
+            self.assertFalse(central._ocupado({"na-placa"}, janela=0))              # ...mas nao quem esta na placa
+            self.assertTrue(central._ocupado({"no-processador"}, janela=0))
+
+
 class _CentralDeTeste:
     """Uma Central de verdade numa porta livre, com a placa, o modo jogo e o servidor de modelos de mentira."""
 
@@ -1419,6 +1467,8 @@ class _CentralDeTeste:
                        mock.patch.object(central, "_ocupado", return_value=False),
                        mock.patch.object(central, "_respondendo", return_value=False),
                        mock.patch.object(central, "modelos_na_memoria", return_value=[]),
+                       # Os servicos de verdade podem estar ligados enquanto os testes rodam: aqui, estao todos desligados.
+                       mock.patch.object(sabio, "servidor_ok", return_value=False),
                        mock.patch.object(central, "servidor_de_modelos", return_value=None)]
         for t in self.trocas:
             t.start()
@@ -2215,6 +2265,12 @@ s = S((sys.argv[1], 0), H); print(s.server_address[1], flush=True); s.serve_fore
         self.assertIsNone(c.julgar_resposta({"choices": [{"message": {"content": "ok"}}]}))
         self.assertIn("vazio", c.julgar_resposta({"choices": [{"message": {"content": "", "reasoning_content": "pensando..."}}]}))
         self.assertIn("marca", c.julgar_resposta({"choices": [{"message": {"content": "<|channel|>thought"}}]}))
+        # Raciocinio com limite de 64 tokens: com o limite aplicado o modelo escreveu 167 letras; sem limite nenhum, 1.834. O teto de
+        # 2.000 que a prova usava deixava passar quem ignora o limite.
+        pensou = lambda letras: {"choices": [{"message": {"content": "391", "reasoning_content": "x" * letras}}]}
+        self.assertEqual([c.julgar_raciocinio_com_limite(pensou(n)) is None for n in (0, 167, 400, 401, 1834)], [True, True, True, False, False])
+        self.assertIn("1834", c.julgar_raciocinio_com_limite(pensou(1834)))
+        self.assertIsNone(c.julgar_raciocinio_com_limite({"choices": [{"message": {"content": "391"}}]}))       # respondeu sem pensar
         chamada = {"choices": [{"message": {"content": "", "tool_calls": [{"function": {"name": "cortar_trecho",
                                                                                          "arguments": "{\"inicio_s\": 12, \"fim_s\": 18}"}}]}}]}
         self.assertIsNone(c.julgar_ferramenta(chamada, "cortar_trecho", {"inicio_s": 12, "fim_s": 18}))
@@ -3053,12 +3109,13 @@ class CatalogoDeVerdade(unittest.TestCase):
                 self.assertIs(por_nome[(modelo, "cuda", variante)], inteiro, (modelo, variante))
 
     def test_folga_explica_por_que_cada_aplicativo_indica_um_modelo(self):
-        # Em placa de 6 GB o Cofre indica o E4B e o Estudio, o E2B: o render do Estudio ocupa ate 1,3 GB da mesma placa. As duas
+        # Em placa de 6 GB o Cofre indica o E4B e o Estudio, o E2B: o render do Estudio ocupa ate 1,4 GB da mesma placa (o maior
+        # pico que ele mediu foi 1.323 MB, e ele pediu 1.400 em 29/12/2026). As duas
         # indicacoes saem da mesma conta, com a folga de cada aplicativo escrita na regra.
         import lista
         d = lista.montar()
         folga = d["regras"]["folga_mb"]
-        self.assertEqual((folga["sistema"], folga["motor"], folga["aplicativos"]), (600, 1024, {"cofre": 0, "estudio": 1300}))
+        self.assertEqual((folga["sistema"], folga["motor"], folga["aplicativos"]), (600, 1024, {"cofre": 0, "estudio": 1400}))
         com_nota = [m for m in d["modelos"] if any((e.get("provas") or {}).get("tarefas_do_estudio") for e in m["medidas"])]
 
         def como_cabe(m, placa_mb, aplicativo, jeito="cuda"):
@@ -3518,11 +3575,11 @@ class MedidasDaEtapaUm(unittest.TestCase):
                 if registro:
                     Path(registro).write_text(registro_do_motor, encoding="utf-8")
                 yield "http://x", "k", None, 1.0
-            livre = mock.Mock(stdout="11000\n")
             with mock.patch.object(m, "servidor_temporario", servidor), mock.patch.object(m, "velocidade", side_effect=lambda *a: {"geracao_tok_s": 1.0}), \
                  mock.patch.object(m, "vram_mb", return_value=100), mock.patch.object(m, "tem_placa", return_value=True), \
                  mock.patch.object(m, "_ram_pico_mb", return_value=1), mock.patch.object(m, "no_roteador", return_value=[]), \
-                 mock.patch.object(m, "argumentos_proprios", return_value=([], 32768, False)), mock.patch.object(m.subprocess, "run", return_value=livre):
+                 mock.patch.object(m, "argumentos_proprios", return_value=([], 32768, False)), \
+                 mock.patch.object(m, "memoria_livre_do_motor_mb", return_value=11000):
                 return m.fora_do_roteador({"id": "x", "tipo": "leve"}, **pedido)
         self.assertIs(medir_com(self.ABRIU_INTEIRO, proprio=True)["inteiro"], True)
         self.assertIs(medir_com(self.ABRIU_DIVIDIDO, limite_mb=4096)["inteiro"], False)
@@ -3717,6 +3774,401 @@ class MedidasDaEtapaUm(unittest.TestCase):
         e4b = self.guardado("gemma-4-e4b")["tarefas_do_estudio"]["cuda"]
         self.assertEqual((e4b["ferramentas_versao"], e4b["acertos"]), (2, 9))      # sem versao propria, vale a do arquivo; e fica na frente
         self.assertEqual([(x["ferramentas_versao"], x["acertos"]) for x in e4b["outras"]], [(1, 10)])
+
+    def test_nota_nova_das_tarefas_nao_apaga_as_de_versoes_anteriores(self):
+        # Em 31/12/2026 o Estudio mandou so as notas da versao 3 das ferramentas; as das versoes 1 e 2, ele citou pelo nome do
+        # arquivo. As que ja estavam guardadas continuam ao lado, na ordem das versoes.
+        m = self.medir
+        base = {"modelo": "gemma-4-e2b", "revisao": "a" * 40, "jeito": "CUDA, inteiro na placa (pedido pelo id)", "raciocinio": "ligado",
+                "limite_de_raciocinio": 600, "total": 10, "segundos_por_rodada": [80.0, 81.0, 76.0]}
+        v1 = base | {"ferramentas_versao": 1, "quando": "2026-12-23T08:49:05", "rodadas": [7, 7, 6], "limite_de_raciocinio": None}
+        v2 = base | {"ferramentas_versao": 2, "quando": "2026-12-23T09:21:20", "rodadas": [10, 9, 10], "motor": "llama.cpp b12138"}
+        v3 = base | {"ferramentas_versao": 3, "quando": "2026-12-31T00:54:34", "rodadas": [10, 10, 10], "motor": None}
+        do_dia_23 = {"quem": "Estúdio", "ferramentas": {"versao": 2}, "medidas": [v2], "anteriores": [v1]}
+        do_dia_31 = {"quem": "Estúdio", "ferramentas": {"versao": 3}, "medidas": [v3], "anteriores": "estão em 2026-12-23_tarefas-v2.json"}
+
+        def como_ficou():
+            r = self.guardado("gemma-4-e2b")["tarefas_do_estudio"]["cuda"]
+            return ((r["ferramentas_versao"], r["acertos_somados"], r["quando"]),
+                    [(x["ferramentas_versao"], x["acertos_somados"], x["quando"], x.get("anterior")) for x in r.get("outras") or []])
+        certo = ((3, 30, "2026-12-31"), [(2, 29, "2026-12-23", True), (1, 20, "2026-12-23", True)])
+        self.assertEqual(m.importar_tarefas(do_dia_23, {"gemma-4-e2b"}), (1, []))
+        self.assertEqual(m.importar_tarefas(do_dia_31, {"gemma-4-e2b"}), (1, []))
+        self.assertEqual(como_ficou(), certo)
+        m.importar_tarefas(do_dia_31, {"gemma-4-e2b"})                              # o mesmo arquivo de novo nao repete nada
+        self.assertEqual(como_ficou(), certo)
+        m.importar_tarefas(do_dia_23, {"gemma-4-e2b"})                              # e o velho, depois do novo, nao volta para a frente
+        self.assertEqual(como_ficou(), certo)
+        frente = self.guardado("gemma-4-e2b")["tarefas_do_estudio"]["cuda"]
+        self.assertEqual((frente["fonte"], frente["revisao"], frente["como"]), ("Estúdio", "a" * 40, "inteiro na placa (pedido pelo id)"))
+        # Medida nova com a mesma versao das ferramentas: vale a mais recente, mesmo com nota menor, e a outra fica ao lado.
+        pior = v3 | {"quando": "2027-01-02T10:00:00", "rodadas": [10, 9, 9]}
+        m.importar_tarefas({"quem": "Estúdio", "medidas": [pior]}, {"gemma-4-e2b"})
+        depois = ((3, 28, "2027-01-02"), [(3, 30, "2026-12-31", True), *certo[1]])
+        self.assertEqual(como_ficou(), depois)
+        m.importar_tarefas(do_dia_31, {"gemma-4-e2b"})                              # e a de 31/12, importada de novo, nao volta para a frente
+        self.assertEqual(como_ficou(), depois)
+
+    NOTA = {"modelo": "gemma-4-e2b", "jeito": "CUDA, inteiro na placa", "raciocinio": "ligado", "limite_de_raciocinio": None, "total": 10,
+            "ferramentas_versao": 3, "quando": "2026-12-31T10:00:00", "rodadas": [10, 10, 10], "segundos_por_rodada": [40.0, 41.0, 42.0]}
+
+    def test_duas_medidas_do_mesmo_dia_com_as_mesmas_rodadas_sao_duas(self):
+        # Rodadas iguais sao o caso comum (10, 10 e 10). So e a mesma medida se o raciocinio e o tempo tambem forem os mesmos.
+        m = self.medir
+        sem = self.NOTA | {"raciocinio": "desligado", "segundos_por_rodada": [20.0, 21.0, 22.0]}
+        outro_tempo = self.NOTA | {"segundos_por_rodada": [90.0, 91.0, 92.0]}
+        self.assertEqual(m.importar_tarefas({"medidas": [self.NOTA, sem, outro_tempo, dict(self.NOTA)]}, {"gemma-4-e2b"}), (1, []))
+        r = self.guardado("gemma-4-e2b")["tarefas_do_estudio"]["cuda"]
+        todas = [(x["raciocinio"], x["segundos"]) for x in [r, *r["outras"]]]
+        self.assertEqual(sorted(todas), [("desligado", 21.0), ("ligado", 41.0), ("ligado", 91.0)])     # a copia fiel nao entra duas vezes
+        self.assertIn("como", r["outras"][0])                                       # cada uma diz como o modelo rodou
+
+    def test_nota_sem_versao_e_a_da_versao_1(self):
+        # O primeiro arquivo do Estudio (23/12) nao dizia a versao; o segundo traz as mesmas medidas dizendo que eram da versao 1.
+        m = self.medir
+        antiga = {k: v for k, v in self.NOTA.items() if k != "ferramentas_versao"} | {"rodadas": [7, 7, 6], "quando": "2026-12-23T08:49:05"}
+        nova = self.NOTA | {"ferramentas_versao": 2, "quando": "2026-12-23T09:30:00"}
+        m.importar_tarefas({"medidas": [antiga]}, {"gemma-4-e2b"})
+        segundo = {"medidas": [nova], "anteriores": [antiga | {"ferramentas_versao": 1}]}
+        for arquivo in (segundo, {"medidas": [antiga]}, segundo):
+            m.importar_tarefas(arquivo, {"gemma-4-e2b"})
+            r = self.guardado("gemma-4-e2b")["tarefas_do_estudio"]["cuda"]
+            self.assertEqual((r["ferramentas_versao"], [x["rodadas"] for x in r["outras"]]), (2, [[7, 7, 6]]))
+
+    def test_importar_de_novo_nao_troca_o_motor_da_nota(self):
+        # O arquivo de 31/12 nao diz o motor: vale o que estava em uso no dia da primeira importacao, e nao o de hoje.
+        m = self.medir
+        m.importar_tarefas({"medidas": [self.NOTA | {"motor": None}]}, {"gemma-4-e2b"})
+        with mock.patch.object(m, "_llama_server", return_value=Path("X:/motores/llama.cpp/b13604/llama-server.exe")):
+            m.importar_tarefas({"medidas": [self.NOTA | {"motor": None}]}, {"gemma-4-e2b"})
+        self.assertEqual(self.guardado("gemma-4-e2b")["tarefas_do_estudio"]["cuda"]["motor"], "llama.cpp b12138")
+
+    def test_a_nota_de_um_jeito_em_teste_tem_lugar_proprio(self):
+        m = self.medir
+        jeitos = {"e2b-placa": {"de": "gemma-4-e2b", "jeito": "cuda", "limite_vram_mb": 4096}, "e2b-cpu": {"de": "gemma-4-e2b", "jeito": "processador"}}
+        do_jeito = self.NOTA | {"modelo": "e2b-placa", "jeito": "CUDA, como numa placa de 4 GB", "rodadas": [8, 7, 8]}
+        do_cpu = self.NOTA | {"modelo": "e2b-cpu", "jeito": "só no processador", "rodadas": [9, 9, 9]}
+        with mock.patch.object(papeis, "jeitos_em_teste", return_value=jeitos):
+            m.importar_tarefas({"medidas": [self.NOTA]}, {"gemma-4-e2b"})
+            self.assertEqual(m.importar_tarefas({"medidas": [do_jeito, do_cpu]}, {"gemma-4-e2b"}), (2, []))
+            t = self.guardado("gemma-4-e2b")["tarefas_do_estudio"]
+            self.assertEqual({k: v["acertos"] for k, v in t.items()}, {"cuda": 10, "e2b-placa": 8, "e2b-cpu": 9})    # a do modelo inteiro nao mudou
+            # Nota de placa imitada com o id do modelo iria para a frente da do modelo inteiro: fica de fora, com aviso.
+            for texto in ("CUDA, como numa placa de 4 GB", "CUDA, dividido (e2b-placa)", "CUDA, com a placa limitada a 4 GB"):
+                guardados, avisos = m.importar_tarefas({"medidas": [do_jeito | {"modelo": "gemma-4-e2b", "jeito": texto}]}, {"gemma-4-e2b"})
+                self.assertEqual((guardados, len(avisos)), (0, 1), texto)
+                self.assertIn("id do jeito", avisos[0])
+            # Dividido por ser grande demais para a placa de verdade continua valendo (e o caso do 26B).
+            self.assertEqual(m.importar_tarefas({"medidas": [self.NOTA | {"jeito": "CUDA, dividido entre a placa e a RAM"}]}, {"gemma-4-e2b"})[0], 1)
+
+
+class RetornoDoEstudioDe29De12(_CentralDeTeste, unittest.TestCase):
+    """O que o Estudio pediu ao provar o contrato 2026.12.8: o motor em /api/estado e o mesmo modelo servido de mais de um jeito."""
+
+    CATALOGO = {"base": {"id": "base", "nome": "Modelo de teste", "tipo": "leve", "motor": "llama.cpp", "contexto": 32768, "licenca": "apache-2.0",
+                         "teste": True, "jeitos_em_teste": [
+                             {"id": "base-processador", "jeito": "processador", "contexto": 8192},
+                             {"id": "base-placa-4gb", "jeito": "cuda", "limite_vram_mb": 4096, "contexto": 8192},
+                             {"id": "base-placa-4gb-ocupada", "jeito": "cuda", "limite_vram_mb": 4096, "ocupado_mb": 1400, "contexto": 8192}]},
+                "busca": {"id": "busca", "nome": "Busca", "tipo": "embeddings", "motor": "llama.cpp", "contexto": 8192}}
+
+    def com_catalogo(self, catalogo=None, baixados=("base", "busca")):
+        return mock.patch.multiple(papeis, catalogo=mock.Mock(return_value=catalogo or self.CATALOGO), baixados=mock.Mock(return_value=set(baixados)))
+
+    def test_estado_diz_o_motor_em_uso(self):
+        with mock.patch.object(medir, "_llama_server", return_value=Path("X:/motores/llama.cpp/b99999/llama-server.exe")):
+            self.assertEqual(self.pedir("/api/estado")[1]["motor"], "llama.cpp b99999")
+        with mock.patch.object(medir, "_llama_server", side_effect=RuntimeError("sem motor")):
+            estado = self.pedir("/api/estado")[1]
+        self.assertIn("motor", estado)
+        self.assertIsNone(estado["motor"])
+
+    def test_com_o_chat_ligado_o_motor_e_o_do_servidor_que_responde(self):
+        # Trocar o motor com o chat ligado so vale na proxima partida: ate la quem responde e o antigo, e e ele que vai na prova.
+        novo = mock.patch.object(medir, "_llama_server", return_value=Path("X:/motores/llama.cpp/b13604/llama-server.exe"))
+        with novo, mock.patch.object(sabio, "http_json", return_value={"build_info": "b12138-f7b41cca4"}) as perguntou:
+            self.assertEqual(central.motor_em_uso(chat_ligado=True), "llama.cpp b12138")
+            self.assertIn("/props", perguntou.call_args.args[0])
+            self.assertEqual(central.motor_em_uso(chat_ligado=False), "llama.cpp b13604")     # desligado: o que ele vai usar
+        for resposta in ({}, {"build_info": "desconhecido"}, {"build_info": None}, OSError("caiu"), ValueError("não é JSON")):
+            troca = {"side_effect": resposta} if isinstance(resposta, Exception) else {"return_value": resposta}
+            with novo, mock.patch.object(sabio, "http_json", **troca):
+                self.assertIsNone(central.motor_em_uso(chat_ligado=True), str(resposta))      # nao deu para saber: nulo, nunca suposto
+
+    def test_atual_txt_estragado_nao_derruba_o_estado(self):
+        # 'b13604' > atual.txt no PowerShell 5.1 grava em UTF-16: a Central fechava a conexao sem responder.
+        with tempfile.TemporaryDirectory() as pasta:
+            motores = Path(pasta) / "motores" / "llama.cpp"
+            (motores / "b12138").mkdir(parents=True)
+            (motores / "b12138" / "llama-server.exe").write_bytes(b"")
+            (motores / "atual.txt").write_bytes("b12138\r\n".encode("utf-16"))
+            with mock.patch.object(medir, "RAIZ", Path(pasta)):
+                self.assertIn(medir.motor_em_uso(), ("llama.cpp b12138", None))
+        with mock.patch.object(medir, "_llama_server", side_effect=UnicodeDecodeError("utf-8", b"\xff", 0, 1, "ruim")):
+            self.assertIsNone(medir.motor_em_uso())
+
+    def test_o_motor_da_medida_e_o_do_estado_sao_escritos_do_mesmo_jeito(self):
+        # O Estudio copia o campo para o arquivo da prova, e a lista compara esse texto com o das medidas.
+        with mock.patch.object(medir, "_llama_server", return_value=Path("X:/motores/llama.cpp/b12138/llama-server.exe")):
+            self.assertEqual(central.motor_em_uso(chat_ligado=False), medir.motor_em_uso())
+            self.assertEqual(medir.motor_em_uso(), "llama.cpp b12138")
+
+    def test_jeitos_em_teste_do_catalogo(self):
+        with self.com_catalogo():
+            jeitos = papeis.jeitos_em_teste()
+        self.assertEqual(jeitos, {
+            "base-processador": {"de": "base", "jeito": "processador", "contexto": 8192, "limite_vram_mb": None, "ocupado_mb": None},
+            "base-placa-4gb": {"de": "base", "jeito": "cuda", "contexto": 8192, "limite_vram_mb": 4096, "ocupado_mb": None},
+            "base-placa-4gb-ocupada": {"de": "base", "jeito": "cuda", "contexto": 8192, "limite_vram_mb": 4096, "ocupado_mb": 1400}})
+        # Os mesmos nomes de jeito da lista unica: a regra prova_vale_para compara um com o outro.
+        import lista
+        self.assertLessEqual(set(papeis.JEITOS_EM_TESTE), set(lista.JEITOS))
+
+    def test_jeito_mal_escrito_fica_de_fora(self):
+        ruins = [{"id": "base", "jeito": "processador"},                                    # igual ao id de um modelo
+                 {"id": "busca", "jeito": "processador"},
+                 {"id": "studio-agente", "jeito": "processador"},                           # igual ao nome de um papel
+                 {"id": "Com Espaco", "jeito": "processador"}, {"id": "../fora", "jeito": "processador"}, {"id": "", "jeito": "processador"}, {"jeito": "processador"},
+                 {"id": "base-vulkan", "jeito": "vulkan"},                          # jeito que o servidor de modelos nao tem
+                 {"id": "base-cpu-limitado", "jeito": "processador", "limite_vram_mb": 4096},   # limite de placa sem placa
+                 {"id": "base-limite-baixo", "jeito": "cuda", "limite_vram_mb": 1000},
+                 {"id": "base-limite-texto", "jeito": "cuda", "limite_vram_mb": "4096"},
+                 {"id": "base-contexto", "jeito": "processador", "contexto": 12},
+                 {"id": "base-ocupado-sem-limite", "jeito": "cuda", "ocupado_mb": 1400},        # ocupar o que, sem placa imitada?
+                 {"id": "base-ocupado-demais", "jeito": "cuda", "limite_vram_mb": 4096, "ocupado_mb": 2472},   # nao sobra nada para o modelo
+                 {"id": "base-ocupado-negativo", "jeito": "cuda", "limite_vram_mb": 4096, "ocupado_mb": -1},
+                 {"id": "base-ocupado-texto", "jeito": "cuda", "limite_vram_mb": 4096, "ocupado_mb": "1400"},
+                 {"id": "base-cpu", "jeito": "cpu"},                                            # o nome na lista e processador
+                 "texto solto", None]
+        catalogo = {"base": self.CATALOGO["base"] | {"jeitos_em_teste": ruins + [{"id": "base-bom", "jeito": "processador"}, {"id": "base-bom", "jeito": "cuda"}]},
+                    "busca": self.CATALOGO["busca"],
+                    "outro-motor": {"id": "outro-motor", "motor": "ollama", "jeitos_em_teste": [{"id": "outro-motor-cpu", "jeito": "processador"}]}}
+        with self.com_catalogo(catalogo):
+            jeitos = papeis.jeitos_em_teste()
+        self.assertEqual(jeitos, {"base-bom": {"de": "base", "jeito": "processador", "contexto": 32768, "limite_vram_mb": None,
+                                               "ocupado_mb": None}})                             # sem contexto, vale o do modelo
+
+    def test_todo_jeito_em_teste_do_catalogo_de_verdade_e_valido(self):
+        # O roteiro que abre o servidor de modelos le o mesmo campo: o que o Python recusa nao pode estar no catalogo.
+        escritos = [j.get("id") for m in papeis.catalogo().values() for j in m.get("jeitos_em_teste") or []]
+        self.assertEqual(sorted(escritos), sorted(papeis.jeitos_em_teste()))
+        e2b = {i: j for i, j in papeis.jeitos_em_teste().items() if j["de"] == "gemma-4-e2b"}
+        self.assertEqual({(j["jeito"], j["limite_vram_mb"], j["ocupado_mb"], j["contexto"]) for j in e2b.values()},
+                         {("processador", None, None, 8192), ("cuda", 4096, None, 8192), ("cuda", 4096, 1400, 8192)})
+
+    def test_modelos_mostra_cada_jeito_em_teste_com_o_id_dele(self):
+        servidor = ({}, {"base": "unloaded", "base-processador": "loaded", "base-placa-4gb": "unloaded", "base-placa-4gb-ocupada": "unloaded"})
+        medidas = {"modelos": {"base": {"placa": {"vram_mb": 3005, "quando": "2026-12-27"}, "jeitos": {
+            "base-processador": {"vram_mb": 0, "quando": "2026-12-31"},
+            "base-placa-4gb": {"vram_mb": 2662, "quando": "2026-12-31", "inteiro": False}}}}}
+        with self.com_catalogo(), mock.patch.object(central, "servidor_de_modelos", return_value=servidor), \
+             mock.patch.object(medir, "ler_medidas", return_value=medidas):
+            d = self.pedir("/api/modelos")[1]
+        por_id = {m["id"]: m for m in d["em_teste"]}
+        self.assertEqual(sorted(por_id), ["base", "base-placa-4gb", "base-placa-4gb-ocupada", "base-processador"])
+        cpu, placa, ocupada = por_id["base-processador"], por_id["base-placa-4gb"], por_id["base-placa-4gb-ocupada"]
+        self.assertEqual((cpu["variante_de"], cpu["jeito"], cpu["limite_vram_mb"], cpu["contexto"]), ("base", "processador", None, 8192))
+        self.assertEqual((ocupada["limite_vram_mb"], ocupada["ocupado_mb"], placa["ocupado_mb"]), (4096, 1400, None))
+        # vram_mb, medido_em e inteiro sao a medida do proprio jeito, e nunca a do modelo: em 31/12/2026 o E2B ocupava 3.005 MB
+        # inteiro e 2.662 como numa placa de 4 GB. A regra da rodada longa manda reservar vram_mb: so no processador, e zero.
+        self.assertEqual((por_id["base"]["vram_mb"], por_id["base"]["medido_em"]), (3005, "2026-12-27"))
+        self.assertEqual([(j["vram_mb"], j["medido_em"], j["inteiro"]) for j in (cpu, placa, ocupada)],
+                         [(0, "2026-12-31", None), (2662, "2026-12-31", False), (None, None, None)])     # o terceiro ainda nao foi medido
+        self.assertEqual(len({cpu["nome"], placa["nome"], ocupada["nome"]}), 3)
+        self.assertEqual((cpu["estado"], cpu["carregado"]), ("loaded", True))
+        self.assertEqual((placa["variante_de"], placa["jeito"], placa["limite_vram_mb"], placa["contexto"]), ("base", "cuda", 4096, 8192))
+        self.assertEqual((placa["estado"], placa["carregado"]), ("unloaded", False))
+        self.assertNotIn("variante_de", por_id["base"])
+        self.assertNotEqual(cpu["nome"], placa["nome"])
+        for campo in ("id", "nome", "bytes", "licenca", "contexto", "ferramentas", "imagem", "vram_mb", "estado", "carregado"):   # o que a suite cobra
+            self.assertIn(campo, cpu)
+
+    def test_jeito_de_modelo_que_nao_foi_baixado_nao_aparece(self):
+        with self.com_catalogo(baixados=("busca",)):
+            self.assertEqual(self.pedir("/api/modelos")[1]["em_teste"], [])
+
+    def test_os_jeitos_do_e2b_aparecem_com_o_catalogo_de_verdade(self):
+        if "gemma-4-e2b" not in papeis.baixados():
+            self.skipTest("o gemma-4-e2b não está baixado nesta máquina")
+        ids = {m["id"]: m for m in self.pedir("/api/modelos")[1]["em_teste"]}
+        self.assertEqual({(m["jeito"], m["limite_vram_mb"], m["ocupado_mb"]) for m in ids.values() if m.get("variante_de") == "gemma-4-e2b"},
+                         {("processador", None, None), ("cuda", 4096, None), ("cuda", 4096, 1400)})
+
+    def test_as_mentes_do_laboratorio_que_o_estudio_mede_aparecem_em_teste(self):
+        # Em 31/12/2026 o Estudio nao achou o E4B e o 26B para medir de novo: o servidor os serve o tempo todo, mas eles sao papeis
+        # do laboratorio, que o contrato nao mostra. Marcados "teste" no catalogo, aparecem em em_teste e sao pedidos pelo id.
+        cat = papeis.catalogo()
+        do_contrato = {p["modelo"] for p in papeis.ler() if p.get("grupo") == "Studio"}
+        for ident in ("gemma-4-e4b", "gemma-4-26b-a4b-qat"):
+            self.assertIs(cat[ident].get("teste"), True, ident)
+            self.assertNotIn(ident, do_contrato)
+        if not {"gemma-4-e4b", "gemma-4-26b-a4b-qat"} <= papeis.baixados():
+            self.skipTest("as duas mentes não estão baixadas nesta máquina")
+        ids = [m["id"] for m in self.pedir("/api/modelos")[1]["em_teste"]]
+        self.assertLessEqual({"gemma-4-e4b", "gemma-4-26b-a4b-qat"}, set(ids))
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_medir_aceita_o_id_de_um_jeito_em_teste(self):
+        with self.com_catalogo():
+            self.assertEqual(central.medir_papel("", "base-processador")[1]["codigo"], "SERVICO_DESLIGADO")     # chat desligado, mas o id existe
+            self.assertEqual(central.medir_papel("", "base-inventado")[0], 404)
+            with mock.patch.object(central, "servidor_de_modelos", return_value=({}, {"base": "unloaded"})):
+                fora = central.medir_papel("", "base-placa-4gb")[1]
+                self.assertEqual(fora["codigo"], "NAO_SERVIDO")
+                self.assertIn("placa livre", fora["erro"])              # o servidor abriu com a placa em uso: o motivo e outro
+                self.assertNotIn("marca de teste", fora["erro"])
+            with mock.patch.object(central, "servidor_de_modelos", return_value=({}, {"base-processador": "unloaded"})), \
+                 mock.patch.object(medir, "rapida", return_value={"modelo": "base-processador", "geracao_tok_s": 9.0}) as rapida:
+                status, corpo = central.medir_papel("", "base-processador")
+        self.assertEqual((status, corpo["modelo"]), (200, "base-processador"))
+        rapida.assert_called_once_with("base-processador", "leve")
+        with self.com_catalogo(baixados=("busca",)):
+            self.assertEqual(central.medir_papel("", "base-processador")[0], 404)       # o modelo de que ele e um jeito nao foi baixado
+
+    LISTA_DO_MOTOR = ("load_backend: loaded CUDA backend from X:\\motor\\ggml-cuda.dll\nAvailable devices:\n"
+                      "  CUDA0: NVIDIA GeForce RTX 4070 (12281 MiB, 11106 MiB free)\n")
+
+    def test_a_memoria_livre_da_placa_imitada_e_a_que_o_motor_ve(self):
+        # No Windows o motor nao desconta o que outro programa ocupa da placa. Em 31/12/2026 ele via 11.106 MB livres com o
+        # nvidia-smi dizendo 9.822 (e os mesmos 11.106 com outro motor ocupando 2,8 GB): a placa imitada saia 1,3 GB maior.
+        exe = Path("X:/motor/llama-server.exe")
+        with mock.patch.object(medir.subprocess, "run", return_value=mock.Mock(stdout=self.LISTA_DO_MOTOR, stderr="")) as rodou:
+            self.assertEqual(medir.memoria_livre_do_motor_mb(exe), 11106)
+        self.assertEqual(rodou.call_args.args[0], [str(exe), "--list-devices"])
+        with mock.patch.object(medir.subprocess, "run", return_value=mock.Mock(stdout="", stderr=self.LISTA_DO_MOTOR)):
+            self.assertEqual(medir.memoria_livre_do_motor_mb(exe), 11106)           # o motor escreve a lista em qualquer das duas saidas
+        with mock.patch.object(medir.subprocess, "run", return_value=mock.Mock(stdout="Available devices:\n", stderr="")):
+            self.assertIsNone(medir.memoria_livre_do_motor_mb(exe))                 # motor de so processador: nao ha placa
+        with mock.patch.object(medir.subprocess, "run", side_effect=OSError("sem motor")):
+            self.assertIsNone(medir.memoria_livre_do_motor_mb(exe))
+        duas = self.LISTA_DO_MOTOR + "  Vulkan1: AMD Radeon(TM) Graphics (32000 MiB, 31000 MiB free)\n"
+        with mock.patch.object(medir.subprocess, "run", return_value=mock.Mock(stdout=duas, stderr="")):
+            self.assertEqual(medir.memoria_livre_do_motor_mb(exe), 11106)           # sem nome, a primeira da lista
+            self.assertEqual(medir.memoria_livre_do_motor_mb(exe, "Vulkan1"), 31000)
+            self.assertIsNone(medir.memoria_livre_do_motor_mb(exe, "CUDA9"))
+
+    def test_cada_jeito_se_mede_com_os_ajustes_com_que_e_servido(self):
+        import contextlib
+        pedidos = []
+
+        @contextlib.contextmanager
+        def servidor(modelo, extra, contexto=None, exe=None, registro=None):
+            pedidos.append((modelo["id"], " ".join(extra), contexto))
+            if registro:
+                Path(registro).write_text("load_tensors: offloaded 29/36 layers to GPU\n", encoding="utf-8")
+            yield "http://x", "k", None, 1.0
+        with tempfile.TemporaryDirectory() as pasta:
+            imagem = Path(pasta) / "mmproj-base.gguf"
+            imagem.write_bytes(b"")
+            guardadas = []
+            with self.com_catalogo(), mock.patch.object(medir, "servidor_temporario", servidor), mock.patch.object(medir, "vram_mb", side_effect=[100, 2762, 100, 100]), \
+                 mock.patch.object(medir, "velocidade", side_effect=lambda *a: {"geracao_tok_s": 1.0}), mock.patch.object(medir, "_ram_pico_mb", return_value=1), \
+                 mock.patch.object(medir, "no_roteador", return_value=[]), mock.patch.object(medir, "_llama_server", return_value=Path("X:/m/llama-server.exe")), \
+                 mock.patch.object(medir, "arquivos_do_modelo", return_value={"modelo": Path("X:/base.gguf"), "mmproj": imagem, "mtp": imagem}), \
+                 mock.patch.object(medir, "memoria_livre_do_motor_mb", return_value=11106), \
+                 mock.patch.object(medir, "guardar", side_effect=lambda *a: guardadas.append(a)):
+                placa = medir.medir_jeito("base-placa-4gb-ocupada")
+                so_cpu = medir.medir_jeito("base-processador")
+                with self.assertRaises(KeyError):
+                    medir.medir_jeito("base")
+        (modelo, extra, contexto), (_, extra_cpu, _) = pedidos
+        self.assertEqual((modelo, contexto), ("base", 8192))
+        self.assertIn(f"--fit-target {11106 - (4096 - 1624 - 1400)}", extra)
+        self.assertNotIn("--device none", extra)
+        self.assertIn("--device none", extra_cpu)
+        self.assertNotIn("--fit-target", extra_cpu)
+        for servido in (extra, extra_cpu):                              # os mesmos ajustes do roteiro do servidor, com a imagem e sem a cabeca MTP
+            self.assertIn("--mmproj", servido)
+            self.assertIn("--cache-type-k q8_0 --cache-type-v q8_0", servido)
+            self.assertNotIn("draft-mtp", servido)
+        self.assertEqual((placa["vram_mb"], placa["inteiro"], placa["limite_vram_mb"], placa["ocupado_mb"]), (2662, False, 4096, 1400))
+        self.assertEqual((so_cpu["vram_mb"], so_cpu.get("inteiro"), so_cpu.get("limite_vram_mb")), (0, None, None))
+        self.assertEqual([g[:2] + g[3:] for g in guardadas], [("base", "jeitos", "base-placa-4gb-ocupada"), ("base", "jeitos", "base-processador")])
+
+    def test_a_lista_traz_a_medida_e_a_nota_de_cada_jeito_sem_mexer_na_principal(self):
+        import lista
+        nota = {"acertos": 9, "total": 10, "ferramentas_versao": 3, "rodadas": [9, 9, 8]}
+        md = {"placa": {"vram_mb": 3005, "inteiro": True, "quando": "2026-12-27"}, "processador": {"vram_mb": 0, "quando": "2026-12-27"},
+              "jeitos": {"base-placa-4gb": {"vram_mb": 2662, "inteiro": False, "limite_vram_mb": 4096, "contexto": 8192, "quando": "2026-12-31"},
+                         "base-placa-4gb-ocupada": {"vram_mb": 1229, "inteiro": False, "limite_vram_mb": 4096, "ocupado_mb": 1400, "quando": "2026-12-31"},
+                         "base-processador": {"vram_mb": 0, "contexto": 8192, "quando": "2026-12-31"}},
+              "tarefas_do_estudio": {"cuda": {"acertos": 10, "total": 10}, "base-placa-4gb": nota, "base-processador": nota, "jeito-que-saiu": nota}}
+        medidas = {(e["jeito"], e["variante"]): e for e in lista.medidas_do_modelo(md, "llama.cpp b1", False)}
+        placa, cpu = medidas[("cuda", "base-placa-4gb")], medidas[("processador", "base-processador")]
+        self.assertEqual((placa["limite_vram_mb"], placa["inteiro"], placa["velocidade_e_teto"], placa["grau"]), (4096, False, True, 3))
+        self.assertEqual((cpu["velocidade_e_teto"], cpu["vram_mb"], cpu["grau"]), (False, 0, 3))       # nao imita ninguem: e este processador
+        self.assertEqual(medidas[("cuda", "base-placa-4gb-ocupada")]["ocupado_mb"], 1400)
+        self.assertEqual(placa["provas"]["tarefas_do_estudio"], nota)
+        self.assertEqual(medidas[("cuda", None)]["provas"]["tarefas_do_estudio"]["acertos"], 10)     # a do modelo inteiro fica onde estava
+        self.assertNotIn("provas", medidas[("processador", None)])
+
+    def test_a_medida_com_placa_imitada_parte_da_memoria_que_o_motor_ve(self):
+        import contextlib
+        pedidos = []
+
+        @contextlib.contextmanager
+        def servidor(modelo, extra, contexto=None, exe=None, registro=None):
+            pedidos.append(list(extra))
+            yield "http://x", "k", None, 1.0
+        nvidia = mock.Mock(side_effect=AssertionError("a margem não pode sair do nvidia-smi"))
+        with mock.patch.object(medir, "servidor_temporario", servidor), mock.patch.object(medir, "velocidade", return_value={"geracao_tok_s": 1.0}), \
+             mock.patch.object(medir, "vram_mb", return_value=100), mock.patch.object(medir, "_ram_pico_mb", return_value=1), \
+             mock.patch.object(medir, "no_roteador", return_value=[]), mock.patch.object(medir.subprocess, "run", nvidia), \
+             mock.patch.object(medir, "_llama_server", return_value=Path("X:/motor/llama-server.exe")):
+            with mock.patch.object(medir, "memoria_livre_do_motor_mb", return_value=11106) as livre:
+                medir.fora_do_roteador({"id": "x", "tipo": "leve"}, limite_mb=4096)
+                self.assertEqual(pedidos[-1][:4], ["--fit", "on", "--fit-target", str(11106 - (4096 - 1624))])   # sobram 2.472 MB para o modelo
+                self.assertEqual(livre.call_args.args[0], Path("X:/motor/llama-server.exe"))                  # o mesmo motor que vai abrir o modelo
+                outro = Path("X:/outro/llama-server.exe")
+                medir.fora_do_roteador({"id": "x", "tipo": "leve"}, limite_mb=4096, exe=outro)
+                self.assertEqual(livre.call_args.args[0], outro)
+            with mock.patch.object(medir, "memoria_livre_do_motor_mb", return_value=None):
+                with self.assertRaisesRegex(RuntimeError, "motor"):                # sem o numero do motor nao ha placa imitada: nunca um palpite
+                    medir.fora_do_roteador({"id": "x", "tipo": "leve"}, limite_mb=4096)
+            with mock.patch.object(medir, "memoria_livre_do_motor_mb", return_value=3000):
+                with self.assertRaisesRegex(RuntimeError, "4096"):
+                    medir.fora_do_roteador({"id": "x", "tipo": "leve"}, limite_mb=4096)
+
+    def test_o_roteiro_do_servidor_serve_os_jeitos_com_a_mesma_conta_da_medida(self):
+        # Como numa placa de N MB: sobram N - 600 (tela do Windows) - 1024 (a folga do llama.cpp) para o modelo. A medida e o
+        # servidor de modelos tem de fazer a mesma conta, senao a nota do Estudio e a velocidade da lista falam de placas diferentes.
+        script = (central.RAIZ / "scripts" / "iniciar-servidor.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("jeitos_em_teste", script)
+        self.assertEqual(medir.FOLGA_DE_PLACA_IMITADA_MB, 600 + 1024)
+        self.assertRegex(script, rf"limite_vram_mb\s*-\s*{medir.FOLGA_DE_PLACA_IMITADA_MB}\s*-\s*\[int\]\$j\.ocupado_mb")
+        self.assertRegex(script, r"'device = none'")
+        self.assertRegex(script, r'"fit-target = \$margem"')
+        # A margem fica fixa no arquivo do servidor. Com outro programa ocupando muito, o motor diz menos (com o 12B carregado, de
+        # 11.106 para uns 8.600), e quando ele fechasse a placa imitada sairia gigas maior. So vale a leitura com a placa livre.
+        funcao = re.search(r"(?ms)^function Livre-QueOMotorVe.*?^}", script)[0]
+        with tempfile.TemporaryDirectory() as pasta:
+            casos = {}
+            for nome, livre in (("livre", 11106), ("ocupada", 8624), ("sem-placa", None)):
+                linha = f"  CUDA0: NVIDIA GeForce RTX 4070 (12281 MiB, {livre} MiB free)" if livre else "Available devices:"
+                (Path(pasta) / f"{nome}.cmd").write_text(f"@echo off\r\necho {linha.replace('(', '^(').replace(')', '^)')}\r\n", encoding="ascii")
+                casos[nome] = f"$script:dormiu = 0; '{nome}=' + (Livre-QueOMotorVe '{Path(pasta) / (nome + '.cmd')}') + ',' + $script:dormiu"
+            comando = funcao + "\nfunction Start-Sleep { $script:dormiu++ }\n" + "\n".join(casos.values()) + "\n(Livre-QueOMotorVe 'X:\\nao-existe.exe')"
+            saida = subprocess.run(["powershell", "-NoProfile", "-Command", comando], capture_output=True, text=True, timeout=60).stdout.split()
+        self.assertEqual(saida, ["livre=11106,0", "ocupada=0,2", "sem-placa=0,0", "0"])
+        self.assertIn("--list-devices", script)                # a memoria livre e a que o proprio motor ve...
+        self.assertNotIn("memory.free", script)                # ...e nunca a do nvidia-smi, que conta o que o motor nao desconta
+
+    def test_o_contrato_conta_o_que_mudou(self):
+        doc = self.pedir("/api/contrato?perfil=bolso")[1]
+        self.assertEqual(doc["contrato"], "2026.12.9")
+        rota = {r["rota"]: r for r in doc["rotas"]}
+        self.assertIn("motor", rota["/api/estado"]["resposta"])
+        for campo in ("variante_de", "jeito", "limite_vram_mb", "ocupado_mb", "inteiro", "processador ou cuda", "escreva o id dele em modelo"):
+            self.assertIn(campo, rota["/api/modelos"]["resposta"]["em_teste"])
+        self.assertNotIn("cpu ou cuda", json.dumps(doc, ensure_ascii=False))
+        longa = next(r for r in doc["regras"] if r.startswith("Rodada longa"))
+        self.assertIn("só no processador", longa)                      # ali vram_mb e zero, e a reserva recusaria
+        self.assertIn("fora dos papéis do contrato", rota["/api/modelos"]["resposta"]["em_teste"])
+        novas = [m for m in doc["mudancas"] if m["versao"] == "2026.12.9"]
+        self.assertEqual(len(novas), 5)
+        self.assertFalse(any(m["quebra"] for m in novas))
+        self.assertTrue(any("gemma-4-e4b" in m["texto"] and "gemma-4-26b-a4b-qat" in m["texto"] for m in novas))
+        self.assertTrue(any("ferramentas_versao" in m["texto"] for m in novas))
 
 
 if __name__ == "__main__":

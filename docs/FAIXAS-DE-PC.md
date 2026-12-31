@@ -1,6 +1,6 @@
 # O que roda em cada faixa de PC
 
-Atualizado em 27/12/2026. Diz qual modelo indicar em cada tipo de computador com Windows e de onde vem cada número.
+Atualizado em 31/12/2026. Diz qual modelo indicar em cada tipo de computador com Windows e de onde vem cada número.
 
 ## Resumo
 
@@ -29,7 +29,7 @@ Três autores têm um aplicativo do ramo: a GreenCube e a HoshimonoDesign vendem
 
 Uma medida publicada não vira prova na regra de recomendação. Ela serve para escolher o que tentar primeiro e para avisar o que esperar.
 
-**Memória.** Aqui, 1 GB são 1.024 MB, como o Windows mostra. O contexto é o tamanho máximo da conversa, em tokens. Nas medidas deste laboratório, as de contexto de 8 mil não contam a parte de imagem, que pede mais 0,9 GB nos modelos pequenos; as de 32 mil já contam.
+**Memória.** Aqui, 1 GB são 1.024 MB, como o Windows mostra. O contexto é o tamanho máximo da conversa, em tokens. Nas medidas deste laboratório, as de contexto de 8 mil não contam a parte de imagem, que pede mais 1,1 GB no E2B (falta medir nos outros); as de 32 mil já contam.
 
 ## Faixa por faixa
 
@@ -67,7 +67,7 @@ O desktop de 2015 tem uma GTX 950 de 2 GB, que levou uma parte dos dois modelos.
 
 ### Placa de 4 GB
 
-**Gemma 4 E2B, inteiro na placa.** Com contexto de 8 mil ocupa 1,7 GB de vídeo (imitado, b12138). Com 32 mil, de 2,8 a 3,0 GB (medido). A GTX 1650 Ti gerou [73](https://huggingface.co/xbill9/gemma-4-E2B-it-qat-q4_0-exact-gguf) com o arquivo do Google que o cofre usa (`google/gemma-4-E2B-it-qat-q4_0-gguf`), e a RTX 3050 de notebook, [39 pelo Ollama](https://dev.to/shogun444/the-brutal-reality-of-running-gemma-4-locally-29e7).
+**Gemma 4 E2B, inteiro na placa.** Com contexto de 8 mil ocupa 1,7 GB de vídeo (imitado, b12138). Com 32 mil, de 2,8 a 3,0 GB (medido). O 1,7 é só do texto: a parte de imagem pede mais 1,1 GB. Com ela e contexto de 8 mil, a regra do cofre para uma placa de 4 GB deixa 29 das 36 camadas na placa: ele ocupou 2,6 GB e gerou 101 (imitado em 31/12/2026, b12138). A GTX 1650 Ti gerou [73](https://huggingface.co/xbill9/gemma-4-E2B-it-qat-q4_0-exact-gguf) com o arquivo do Google que o cofre usa (`google/gemma-4-E2B-it-qat-q4_0-gguf`), e a RTX 3050 de notebook, [39 pelo Ollama](https://dev.to/shogun444/the-brutal-reality-of-running-gemma-4-locally-29e7).
 
 ### Placa de 6 GB
 
@@ -126,15 +126,17 @@ O motor sabe deixar uma parte do modelo na placa e o resto na RAM. Em quatro fai
 | 8 GB | E4B: 42 a 95 | 12B: até 25 | imitado, b12138 |
 | 12 GB | 12B: 38 a 126 | 26B, com a cabeça MTP: 65 | medido, b12138, neste PC de 64 GB de RAM |
 
-- **O E4B em 4 GB** pede 2,7 GB de vídeo e 3,4 GB de RAM (imitado, b12138). A RTX 3050 de notebook gerou [24](https://dev.to/shogun444/the-brutal-reality-of-running-gemma-4-locally-29e7), com o PC em 13 GB de RAM em uso. A GTX 1650 gerou [cerca de 20](https://wpnews.pro/news/greencube-local-ai-index-llm-speeds-across-185-gpus-and-10-home-pcs), e uma GTX 1650 Ti chegou a [33 no pico](https://github.com/xbill9/gemma4-dev/blob/main/benchmarks/ROLLUP.md). Só serve em PC com 16 GB de RAM ou mais.
+- **O E4B em 4 GB** pede 2,6 GB de vídeo e 3,4 GB de RAM (imitado, b12138). A RTX 3050 de notebook gerou [24](https://dev.to/shogun444/the-brutal-reality-of-running-gemma-4-locally-29e7), com o PC em 13 GB de RAM em uso. A GTX 1650 gerou [cerca de 20](https://wpnews.pro/news/greencube-local-ai-index-llm-speeds-across-185-gpus-and-10-home-pcs), e uma GTX 1650 Ti chegou a [33 no pico](https://github.com/xbill9/gemma4-dev/blob/main/benchmarks/ROLLUP.md). Só serve em PC com 16 GB de RAM ou mais.
 - **O 12B em 6 GB** passa rente ao corte já no teto. O computador de verdade deve ficar abaixo.
 - **O 26B em 12 GB** é o modelo que o cofre usa para responder com fonte. Ele acertou 15 de 15 nas provas e 30 de 30 nas tarefas do Estúdio. Mas a velocidade varia: na primeira rodada leu 70 e gerou 38; na segunda, 358 e 65. O 12B lê cerca de 2.200.
 
 **A regra de empate do catálogo põe primeiro quem cabe inteiro na placa.** Até a versão 2026.12.7 do contrato ela não olhava isso, e os divididos vinham antes. Agora, nas quatro faixas da tabela, o resumo e a regra dizem o mesmo: os da segunda coluna.
 
-**Perto do limite, o mesmo modelo entra inteiro numa vez e dividido na outra.** A memória livre que o motor enxerga muda. Com os mesmos ajustes, o E4B imitando uma placa de 4 GB e o 12B da Unsloth imitando uma de 8 GB entraram divididos em 23/12/2026 e inteiros em 26/12/2026.
+**O número de memória livre que o motor diz não é a memória livre.** No Windows, é quanto o sistema deixaria para ele. Com a placa vazia ou com outro programa segurando 2,8 GB, ele diz o mesmo: 11.106 MB nesta placa. Com o 12B carregado, ainda dizia uns 8.600, quando sobravam menos de 3.900 (conferido em 31/12/2026, no b12138). Quem abre o modelo é que precisa descontar o que os outros usam. A nossa conta para imitar uma placa menor misturava os dois números: com o PC ocupado, a placa imitada saía até 1,3 GB maior que o pedido. É o que explica o E4B em 4 GB e o 12B em 8 GB terem entrado divididos em 23/12/2026 e inteiros em 26/12/2026, com os mesmos ajustes. A conta foi corrigida, e as oito medidas com placa imitada foram refeitas.
 
-**Quem usa a placa junto com o modelo precisa de mais folga.** A tabela é a do Cofre, em que só o modelo ocupa a placa. O render do Estúdio usa até 1,3 GB dela ao mesmo tempo, e por isso ele indica o E2B em placa de 6 GB. Numa de 4 GB, com o render ao lado, nem o E2B cabe inteiro: a regra ainda o indica, por ser o que ocupa menos memória. A folga de cada um está em `regras.folga_mb`, na lista única.
+**As medidas com placa imitada são só do texto.** Quem abre o modelo com a parte de imagem precisa de mais memória: 1,1 GB no E2B.
+
+**Quem usa a placa junto com o modelo precisa de mais folga.** A tabela é a do Cofre, em que só o modelo ocupa a placa. O render do Estúdio usa até 1,4 GB dela ao mesmo tempo, e por isso ele indica o E2B em placa de 6 GB. Numa de 4 GB, com o render ao lado, nem o E2B cabe inteiro: a regra ainda o indica, por ser o que ocupa menos memória. Imitado em 31/12/2026, com a parte de imagem e 1,4 GB da placa ocupados (b12138): nenhuma das 36 camadas coube, porque a parte de imagem ficou com o espaço. Ele gerou 29, quase o mesmo que só no processador (30 a 34), e leu de 1.000 a 1.600, contra 240 a 270. A folga de cada um está em `regras.folga_mb`, na lista única.
 
 ## Vídeo integrado
 

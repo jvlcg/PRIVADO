@@ -64,6 +64,34 @@ foreach ($p in @(Ler-Papeis | Where-Object { $_.motor -eq 'llama.cpp' -and $_.mo
     $apelidos[[string]$p.modelo] = @($apelidos[[string]$p.modelo]) + @([string]$p.id) | Where-Object { $_ }
 }
 $aposentados = @($estado.aposentados)
+# Converte "--embedding --pooling last" em linhas do INI.
+function Linhas-DosArgs([string]$texto) {
+    $linhas = @()
+    $tokens = @($texto -split '\s+' | Where-Object { $_ })
+    for ($i = 0; $i -lt $tokens.Count; $i++) {
+        $chave = $tokens[$i].TrimStart('-')
+        if ($i + 1 -lt $tokens.Count -and -not $tokens[$i + 1].StartsWith('-')) { $linhas += "$chave = $($tokens[$i + 1])"; $i++ }
+        else { $linhas += "$chave = true" }
+    }
+    return $linhas
+}
+# Quanto o proprio motor diz que ve livre na placa, em MiB (linha "CUDA0: ... (12281 MiB, 11106 MiB free)"). So serve para
+# imitar uma placa menor nos jeitos em teste: e contra este numero que o motor faz a conta, e nao contra o do nvidia-smi.
+# Ele cai quando outro programa ocupa muito (com o 12B carregado, de 11.106 para uns 8.600), e a margem fica fixa no arquivo:
+# lida com a placa em uso, a placa imitada sairia maior quando o outro fechasse. Por isso so vale com a placa livre, 88%
+# do total ou mais; tres tentativas, e depois zero. O medir.py le o numero na hora de abrir, com a placa reservada.
+function Livre-QueOMotorVe([string]$motor) {
+    $ErrorActionPreference = 'Continue'
+    foreach ($vez in 1..3) {
+        try { $lista = (& $motor --list-devices 2>$null | Out-String) } catch { return 0 }
+        if ($lista -notmatch '\((\d+) MiB, (\d+) MiB free\)') { return 0 }
+        if ([int]$Matches[2] -ge 0.88 * [int]$Matches[1]) { return [int]$Matches[2] }
+        if ($vez -lt 3) { Start-Sleep -Seconds 2 }
+    }
+    return 0
+}
+$livreDaPlaca = $null   # so pergunto ao motor se o catalogo tiver jeito com placa imitada
+$semJeito = @()
 foreach ($m in @($cat.modelos | Where-Object { ($_.status -eq 'baixar' -or $dosPapeis -contains $_.id -or $_.teste -eq $true) -and $_.motor -eq 'llama.cpp' })) {
     if (-not ($estado.modelos.Contains($m.id) -and $estado.modelos[$m.id].completo) -or $aposentados -contains $m.id) { continue }
     if (-not $IncluirGigantes -and [double]$m.tamanho_gb -gt ($memoriaGB - 8)) { $escondidos += $m.id; continue }
@@ -81,15 +109,37 @@ foreach ($m in @($cat.modelos | Where-Object { ($_.status -eq 'baixar' -or $dosP
     if ($m.contexto) { $ini.Add("c = $($m.contexto)") }
     # Memoria da conversa (KV) em 8 bits: metade do espaco na placa, perda desprezivel. Os de busca ficam em 16 bits.
     if ($m.tipo -ne 'embeddings') { $ini.Add('cache-type-k = q8_0'); $ini.Add('cache-type-v = q8_0') }
-    # Converte "--embedding --pooling last" em linhas do INI.
-    $tokens = @(([string]$m.args) -split '\s+' | Where-Object { $_ })
-    for ($i = 0; $i -lt $tokens.Count; $i++) {
-        $chave = $tokens[$i].TrimStart('-')
-        if ($i + 1 -lt $tokens.Count -and -not $tokens[$i + 1].StartsWith('-')) { $ini.Add("$chave = $($tokens[$i + 1])"); $i++ }
-        else { $ini.Add("$chave = true") }
-    }
+    foreach ($l in @(Linhas-DosArgs ([string]$m.args))) { $ini.Add($l) }
     $ini.Add('')
     $incluidos += $m.id
+    # Jeitos em teste ("jeitos_em_teste" no catalogo): o mesmo modelo servido de outro jeito, com id proprio, para quem
+    # quiser medi-lo. So no processador, ou como numa placa menor. Pedido do Estudio em 29/12/2026. Sem apelido de papel
+    # e sem cabeca MTP. O Python (papeis.jeitos_em_teste) recusa o que esta mal escrito, e um teste confere o catalogo.
+    foreach ($j in @($m.jeitos_em_teste)) {
+        if (-not $j -or [string]$j.id -cnotmatch '^[a-z0-9][a-z0-9.-]{2,63}$') { continue }
+        $linhas = @("[$($j.id)]", "model = $modelo")
+        if ($mmproj -and $m.visao -ne $false) { $linhas += "mmproj = $mmproj" }
+        $ctxJeito = [int]$j.contexto
+        if ($ctxJeito -le 0) { $ctxJeito = [int]$m.contexto }
+        if ($ctxJeito -gt 0) { $linhas += "c = $ctxJeito" }
+        if ($m.tipo -ne 'embeddings') { $linhas += @('cache-type-k = q8_0', 'cache-type-v = q8_0') }
+        $linhas += @(Linhas-DosArgs ([string]$m.args))
+        if ($j.jeito -eq 'processador') { $linhas += 'device = none' }
+        elseif ($j.jeito -eq 'cuda' -and [int]$j.limite_vram_mb -gt 0) {
+            # Como numa placa de N MB: o motor deixa livre o que uma placa menor nao teria. A mesma conta do medir.py:
+            # sobram N - 600 (tela do Windows) - 1024 (a folga padrao do llama.cpp) para o modelo. Com "ocupado_mb",
+            # parte da placa imitada esta com outro programa (o render do Estudio, por exemplo) e sobra menos ainda.
+            # Peca este jeito sem outro modelo na memoria: com ele, o motor ve menos livre e poe menos camadas na placa.
+            if ($null -eq $livreDaPlaca) { $livreDaPlaca = Livre-QueOMotorVe $exe }
+            $margem = $livreDaPlaca - ([int]$j.limite_vram_mb - 1624 - [int]$j.ocupado_mb)
+            if ($livreDaPlaca -le 0 -or $margem -lt 1024) { $semJeito += [string]$j.id; continue }
+            $linhas += @('fit = on', "fit-target = $margem")
+        }
+        elseif ($j.jeito -ne 'cuda') { continue }
+        foreach ($l in $linhas) { $ini.Add($l) }
+        $ini.Add('')
+        $incluidos += [string]$j.id
+    }
 }
 if ($incluidos.Count -eq 0) { throw 'Nenhum modelo de chat baixado ainda. Rode: .\baixar-modelo.ps1 -Id gemma-4-12b' }
 $arqIni = Join-Path $PastaCatalogo 'llama-presets.ini'
@@ -107,6 +157,7 @@ if (-not $SemNavegador) {
 Titulo 'Servidor de modelos (modo roteador)'
 Info "Modelos: $($incluidos -join ', ')"
 if ($escondidos.Count -gt 0) { Info "Grandes demais para este PC (use -IncluirGigantes): $($escondidos -join ', ')" }
+if ($semJeito.Count -gt 0) { Info "Jeitos em teste de fora (a placa esta em uso agora, e nao da para imitar uma menor): $($semJeito -join ', ')" }
 Info "Chat:    $url"
 Info "API:     $url/v1   (campo model = um dos ids acima)"
 Info "Ate $Carregados modelo(s) carregados ao mesmo tempo. Para parar: Ctrl+C."

@@ -156,6 +156,15 @@ def julgar_resposta(resposta: dict) -> str | None:
     return None
 
 
+RACIOCINIO_COM_LIMITE_MAX = 400  # letras, para 64 tokens: com o limite o modelo escreveu 167; sem limite nenhum, 1.834
+
+
+def julgar_raciocinio_com_limite(resposta: dict) -> str | None:
+    """O raciocinio de uma resposta pedida com reasoning_budget_tokens 64 parou no limite? Sem raciocinio, tambem vale."""
+    letras = len(_mensagem(resposta).get("reasoning_content") or "")
+    return f"o raciocínio passou muito do limite de 64 tokens: {letras} caracteres" if letras > RACIOCINIO_COM_LIMITE_MAX else None
+
+
 def julgar_ferramenta(resposta: dict, nome: str, argumentos: dict) -> str | None:
     chamadas = _mensagem(resposta).get("tool_calls") or []
     achada = next((c.get("function") or {} for c in chamadas if (c.get("function") or {}).get("name") == nome), None)
@@ -420,7 +429,8 @@ def _(s: Suite):
     s.exigir(r.status == 200, f"GET /api/estado: veio {r.status}")
     e = s.estado = r.json
     s.exigir_campos(e, {"contrato": str, "contrato_mudancas": list, "papeis_rev": str, "servicos": dict, "ligando": list, "falhou": list,
-                        "modelos": list, "placa": (dict, None), "memoria": (dict, None), "reservas_gpu": list}, "estado")
+                        "modelos": list, "placa": (dict, None), "memoria": (dict, None), "motor": (str, None), "reservas_gpu": list}, "estado")
+    s.exigir(e["motor"] is None or e["motor"].strip(), "estado.motor: texto vazio; sem saber o motor, mande nulo")
     s.exigir(isinstance(e["servicos"].get("chat"), bool), "estado.servicos.chat deveria ser verdadeiro ou falso")
     for m in e["modelos"]:
         s.exigir_campos(m, {"id": str, "estado": str}, "estado.modelos[]")
@@ -827,11 +837,9 @@ def _(s: Suite):
     r = _conversar(s, _papel(s, "agente"), {"messages": [{"role": "user", "content": "Quanto é 17 vezes 23? Responda em uma frase curta."}],
                                              "max_tokens": 500, "reasoning_budget_tokens": 64})
     s.exigir(r.status == 200, f"conversa com reasoning_budget_tokens: veio {r.status} ({r.texto[:120]})")
-    problema = julgar_resposta(r.json)
+    problema = julgar_resposta(r.json) or julgar_raciocinio_com_limite(r.json)
     s.exigir(problema is None, problema or "")
-    raciocinio = len(_mensagem(r.json).get("reasoning_content") or "")
-    s.exigir(raciocinio <= 2000, f"o raciocínio passou muito do limite de 64 tokens: {raciocinio} caracteres")
-    return {"raciocinio_caracteres": raciocinio}
+    return {"raciocinio_caracteres": len(_mensagem(r.json).get("reasoning_content") or "")}
 
 
 @prova("B05", "Ferramenta: o pedido de edição vira a chamada certa")

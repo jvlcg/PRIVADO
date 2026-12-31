@@ -612,6 +612,19 @@ def arquivos_do_modelo(m: dict) -> dict:
     return r
 
 
+# Como numa placa de N MB: sobram N - 600 (tela do Windows) - 1024 (a folga padrao do llama.cpp) para o modelo.
+# O roteiro que abre o servidor de modelos (scripts\\iniciar-servidor.ps1) faz a mesma conta nos jeitos em teste.
+FOLGA_DE_PLACA_IMITADA_MB = 600 + 1024
+
+
+def motor_em_uso() -> str | None:
+    """O motor de IA em uso e a versao dele, escrito como nas medidas (ex.: llama.cpp b12138). None se nao deu para achar."""
+    try:
+        return "llama.cpp " + _llama_server().parent.name
+    except (OSError, RuntimeError, ValueError):  # ValueError: atual.txt que nao esta em UTF-8
+        return None
+
+
 def _llama_server() -> Path:
     """O llama-server em uso: o da versao que motores\\llama.cpp\\atual.txt diz (como o Pasta-Motor do comum.ps1).
     Uma versao nova, instalada ao lado para medir, nao entra em uso sozinha. Sem o arquivo: a de numero maior."""
@@ -649,6 +662,22 @@ def tem_placa(exe: Path) -> bool:
         return False
     linhas = (s.stdout + s.stderr).split("Available devices:")[-1].splitlines()
     return any(":" in l for l in linhas)
+
+
+def memoria_livre_do_motor_mb(exe: Path, dispositivo: str = "") -> int | None:
+    """Quanta memoria de video o proprio motor diz que ve livre, em MiB: a da primeira placa da lista dele, ou a da placa com este
+    nome. None se ele nao lista placa ou nao respondeu. Nao e a memoria livre de verdade: e quanto o Windows deixaria para ele. Em
+    31/12/2026 dizia 11.106 com a placa vazia, e o mesmo com outro motor ocupando 2,8 GB; com o 12B carregado, uns 8.600, quando
+    sobravam menos de 3.900. A placa imitada sai deste numero, lido logo antes de abrir, porque e contra ele que o motor faz a
+    conta. Com o do nvidia-smi ela saia maior que a pedida."""
+    try:
+        s = subprocess.run([str(exe), "--list-devices"], capture_output=True, text=True, timeout=30, creationflags=SEM_JANELA)
+    except Exception:
+        return None
+    for nome, livre in re.findall(r"(?m)^\s*(\w+):.*\(\d+ MiB, (\d+) MiB free\)\s*$", f"{s.stdout or ''}\n{s.stderr or ''}"):
+        if not dispositivo or nome == dispositivo:
+            return int(livre)
+    return None
 
 
 def _abrir_motor(m: dict, extra: list[str], porta: int, contexto: int, exe: Path | None, registro: Path | None) -> tuple[subprocess.Popen, str]:
@@ -784,39 +813,51 @@ def argumentos_do_processador(com_placa: bool, fios: int | None, cabeca: Path | 
         + (["--spec-type", "draft-mtp", "--spec-draft-model", str(cabeca)] if cabeca else [])
 
 
+def argumentos_da_placa_imitada(exe: Path, limite_mb: int, ocupado_mb: int = 0) -> list[str]:
+    """Como numa placa de limite_mb com ocupado_mb dela tomados por outro programa: o motor deixa livre o que essa placa nao teria."""
+    livre = memoria_livre_do_motor_mb(exe)
+    if livre is None:
+        raise RuntimeError("O motor não disse quanta memória de vídeo vê livre: sem esse número não há como imitar uma placa menor.")
+    margem = livre - (limite_mb - FOLGA_DE_PLACA_IMITADA_MB - ocupado_mb)
+    if margem < 1024:
+        raise RuntimeError(f"Esta placa não tem como simular {limite_mb} MB agora (memória livre de menos).")
+    return ["--fit", "on", "--fit-target", str(margem)]
+
+
 def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = False, provas: bool = False,
                      mtp: bool = True, mtp_de: str | None = None, exe: Path | None = None, dispositivo: str = "",
-                     fios: int | None = None) -> dict:
+                     fios: int | None = None, jeito: dict | None = None) -> dict:
     """Num servidor temporario so deste modelo. Tres jeitos: so no processador (o padrao); como numa placa de
     limite_mb (o llama.cpp divide o modelo entre a placa e a RAM deixando livre o que uma placa menor nao teria);
-    ou na placa inteira com os ajustes do servidor de modelos (proprio). Com provas, roda no mesmo servidor as
-    provas em portugues (ou o conjunto-ouro, num modelo de busca)."""
+    ou na placa inteira com os ajustes do servidor de modelos (proprio). Um jeito em teste e medido com os ajustes com que e
+    servido, a parte de imagem inclusive. Com provas, roda no mesmo servidor as provas em portugues (ou o conjunto-ouro, num
+    modelo de busca)."""
     contexto, com_mtp = CONTEXTO_TEMPORARIO, False
-    if proprio:
+    if jeito:
+        extra, contexto = argumentos_proprios(m, mtp=False)[0], jeito["contexto"]
+        if jeito["jeito"] == "processador":
+            extra += ["--device", "none"]
+        elif jeito["limite_vram_mb"]:
+            extra += argumentos_da_placa_imitada(exe or _llama_server(), jeito["limite_vram_mb"], jeito["ocupado_mb"] or 0)
+    elif proprio:
         extra, contexto, com_mtp = argumentos_proprios(m, mtp, mtp_de)
         if dispositivo:  # qual placa, quando o motor enxerga mais de uma (ex.: Vulkan0)
             extra += ["--device", dispositivo]
     elif limite_mb:
-        livre = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-                               capture_output=True, text=True, timeout=5, creationflags=SEM_JANELA).stdout
-        # Numa placa de N MB sobram N - 600 (tela do Windows) - 1024 (a folga padrao do llama.cpp) para o modelo.
-        margem = int(float(livre.splitlines()[0])) - (limite_mb - 1624)
-        if margem < 1024:
-            raise RuntimeError(f"Esta placa não tem como simular {limite_mb} MB agora (memória livre de menos).")
-        extra = ["--fit", "on", "--fit-target", str(margem)]
+        extra = argumentos_da_placa_imitada(exe or _llama_server(), limite_mb)
     else:
         com_mtp = bool(mtp_de)
         extra = argumentos_do_processador(tem_placa(exe or _llama_server()), fios, cabeca_mtp(mtp_de) if mtp_de else None)
     de_busca = m.get("tipo") == "embeddings"
     antes = vram_mb()
-    na_placa = bool(proprio or limite_mb)
+    na_placa = bool(proprio or limite_mb or (jeito and jeito["jeito"] != "processador"))
     with _pasta_do_registro() as pasta, \
          servidor_temporario(m, extra, contexto=contexto, exe=exe, registro=Path(pasta) / "motor.log" if na_placa else None) as (base, chave, processo, ligou):
         inteiro = coube_inteiro(_ler_registro(Path(pasta) / "motor.log")) if na_placa else None
         v = vetores(base, m["id"], chave) if de_busca else velocidade(base, m["id"], chave)
         v["carga_s"] = round(ligou + (v.get("carga_s") or 0), 1)
         depois = vram_mb()
-        v["vram_mb"] = max(0, depois - antes) if (limite_mb or proprio) and antes is not None and depois is not None else 0
+        v["vram_mb"] = max(0, depois - antes) if na_placa and antes is not None and depois is not None else 0
         if provas:
             v["provas"] = busca(base, m["id"], chave, *prefixos(m)) if de_busca else qualidade(base, m["id"], chave)
             if "--mmproj" in extra:  # o modelo tem a parte de imagem
@@ -826,17 +867,26 @@ def fora_do_roteador(m: dict, limite_mb: int | None = None, proprio: bool = Fals
         v["inteiro"] = inteiro
     if proprio or com_mtp:
         v["mtp"] = com_mtp
-    if fios and not (proprio or limite_mb):  # so quando o motor recebeu --threads
+    if fios and not na_placa:  # so quando o motor recebeu --threads
         v["fios"] = fios
-    if proprio or limite_mb:
+    if na_placa:
         v["placa_antes_mb"] = antes  # acima de uns 2.500 MB, outro programa ja estava usando a placa
-    intrusos = no_roteador() if (proprio or limite_mb) else []
+    intrusos = no_roteador() if na_placa else []
     if intrusos:  # outro programa carregou modelo no meio: velocidade e memoria desta rodada nao valem
         v["contaminada"] = intrusos
     return v
 
 
 # ---------- Guardar e ler ----------
+
+def medir_jeito(ident: str, salvar=None) -> dict:
+    """Mede um jeito em teste e guarda no modelo de que ele e um jeito, em "jeitos"."""
+    j = papeis.jeitos_em_teste()[ident]
+    r = fora_do_roteador(papeis.catalogo()[j["de"]], jeito=j) | {"jeito": j["jeito"]}
+    r |= {k: j[k] for k in ("limite_vram_mb", "ocupado_mb") if j[k] is not None}
+    (salvar or guardar)(j["de"], "jeitos", r, ident)
+    return r
+
 
 def arquivo_das_medidas(apelido: str = "") -> Path:
     """Onde ficam as medidas de uma maquina: as do laboratorio em medidas.json; as de outra (o SSD ligado num PC
@@ -863,7 +913,7 @@ def _motor_da_medida(secao: str, chave_extra: str | None) -> str:
 
 
 # Secoes de medidas.json que guardam varias medidas, cada uma com um nome; as outras guardam uma so.
-SECOES_COM_NOME = ("proprio", "motores", "limite_vram", "processador_fios", "transcricao", "tarefas_do_estudio", "ordem_escondida")
+SECOES_COM_NOME = ("proprio", "motores", "limite_vram", "processador_fios", "transcricao", "tarefas_do_estudio", "ordem_escondida", "jeitos")
 
 
 def carimbar_motor() -> int:
@@ -1101,7 +1151,8 @@ def raciocinio(base: str, modelo: str, chave: str) -> dict:
 def _jeito_do_texto(texto) -> tuple[str | None, str]:
     """"CUDA, inteiro na placa (papel studio-agente)" -> ("cuda", "inteiro na placa (papel studio-agente)")."""
     limpo = str(texto or "").strip()
-    for comeco, jeito in (("cuda", "cuda"), ("vulkan", "vulkan"), ("processador", "processador"), ("cpu", "processador")):
+    for comeco, jeito in (("cuda", "cuda"), ("vulkan", "vulkan"), ("processador", "processador"), ("só no processador", "processador"),
+                          ("cpu", "processador")):
         if limpo.lower().startswith(comeco):
             return jeito, limpo[len(comeco):].lstrip(" ,:;-").strip()
     return None, limpo
@@ -1126,13 +1177,58 @@ def _resumo_das_tarefas(r: dict, como: str) -> dict:
     return {k: v for k, v in resumo.items() if v is not None or k == "limite_de_raciocinio"}
 
 
+CAMPOS_DAS_OUTRAS_NOTAS = ("raciocinio", "limite_de_raciocinio", "ferramentas_versao", "acertos", "total", "rodadas", "acertos_somados",
+                           "segundos", "como", "motor", "quando", "anterior")
+
+
+def _versao_da_nota(nota: dict) -> int:
+    """A versao das ferramentas do Diretor. Sem ela, e a 1: o primeiro arquivo do Estudio (23/12/2026) nao a dizia."""
+    return nota.get("ferramentas_versao") or 1
+
+
+def _mesma_nota(a: dict, b: dict) -> bool:
+    """A mesma medida das tarefas, vinda de dois arquivos do Estudio, ou do mesmo importado de novo? Rodadas iguais sao o caso
+    comum (10, 10 e 10): quem separa duas medidas e o raciocinio e o tempo mediano. Sem o tempo, o dia."""
+    iguais = all(a.get(k) == b.get(k) for k in ("limite_de_raciocinio", "raciocinio", "total", "rodadas", "segundos"))
+    return iguais and _versao_da_nota(a) == _versao_da_nota(b) and (a.get("segundos") is not None or a.get("quando") == b.get("quando"))
+
+
+def _juntar_notas(lista: list[dict], antigas: list[dict], ja: dict | None) -> dict:
+    """A nota que fica na frente, com as outras ao lado. lista e antigas vem do arquivo do Estudio; ja e o que estava guardado: ele
+    nao se perde quando o arquivo novo so traz as notas da versao nova das ferramentas. Vale a versao mais nova; na mesma versao, a
+    mais recente. Importar de novo o mesmo arquivo, ou um mais velho depois do novo, nao muda nada."""
+    ordem = lambda x: (_versao_da_nota(x), str(x.get("quando") or ""))  # noqa: E731
+    ja = ja if isinstance(ja, dict) else {}
+    guardada = {k: v for k, v in ja.items() if k != "outras"}
+    frente, ao_lado = lista[0], lista[1:] + [x | {"anterior": True} for x in antigas]
+    if guardada and _mesma_nota(guardada, frente):
+        frente = guardada | frente  # o que o arquivo nao diz (o motor, por exemplo) fica como estava
+    elif guardada and ordem(guardada) > ordem(frente):
+        frente, ao_lado = guardada, [x | {"anterior": True} for x in lista] + ao_lado
+    elif guardada:
+        ao_lado = ao_lado + [guardada | {"anterior": True}]
+    outras: list[dict] = []
+    for x in ao_lado + [x for x in ja.get("outras") or [] if isinstance(x, dict)]:
+        x = {k: x[k] for k in CAMPOS_DAS_OUTRAS_NOTAS if k in x}
+        repetida = next((i for i, y in enumerate(outras) if _mesma_nota(x, y)), None)
+        if repetida is not None:
+            outras[repetida] = x | outras[repetida]  # o que so uma das copias diz (a versao, por exemplo) nao se perde
+        elif not _mesma_nota(x, frente):
+            outras.append(x)
+    outras.sort(key=_versao_da_nota, reverse=True)
+    return frente | ({"outras": outras} if outras else {})
+
+
 def importar_tarefas(dados: dict, conhecidos: set[str], fonte: str = "Estúdio") -> tuple[int, list[str]]:
     """Junta as tarefas de edicao que o Estudio mediu as medidas de cada modelo, por jeito de rodar: a prova de grau 3.
     O arquivo e o que o Estudio deixa na ponte (AAAA-MM-DD_tarefas.json): {"quem", "medidas": [{"modelo", "jeito",
     "rodadas": [acertos de cada rodada], "total", "mediana", "segundos_por_rodada", "raciocinio", "por_tarefa", ...}],
     "anteriores": [...]}. Com mais de uma medida do mesmo modelo no mesmo jeito, fica na frente a da versao mais nova
     das ferramentas do Diretor ("ferramentas_versao"; nota de versao diferente nao se compara) e, entre as da mesma
-    versao, a de melhor nota; as outras, mais as anteriores, ficam em "outras". Devolve (quantos guardou, avisos)."""
+    versao, a de melhor nota; as outras, mais as anteriores e as que ja estavam guardadas, ficam em "outras".
+
+    A nota de um jeito em teste (papeis.jeitos_em_teste) vem com o id dele em "modelo" e e guardada com esse nome: a do modelo
+    inteiro continua valendo para ele inteiro. Devolve (quantos guardou, avisos)."""
     medidas = dados.get("medidas") if isinstance(dados, dict) else None
     if not isinstance(medidas, list):
         return 0, ["o arquivo não tem a lista medidas"]
@@ -1140,6 +1236,8 @@ def importar_tarefas(dados: dict, conhecidos: set[str], fonte: str = "Estúdio")
     grupos: dict[tuple[str, str], list[dict]] = {}
     antigas: dict[tuple[str, str], list[dict]] = {}
     do_arquivo = (dados.get("ferramentas") or {}).get("versao") if isinstance(dados.get("ferramentas"), dict) else None
+    em_teste = papeis.jeitos_em_teste()
+    de_imitada = re.compile("|".join(["como numa placa", "imitad", "limitad", *map(re.escape, em_teste)]), re.I)
     for destino, lista in ((grupos, medidas), (antigas, dados.get("anteriores") if isinstance(dados.get("anteriores"), list) else [])):
         for r in lista:
             if not isinstance(r, dict):
@@ -1149,6 +1247,11 @@ def importar_tarefas(dados: dict, conhecidos: set[str], fonte: str = "Estúdio")
                 r = r | {"ferramentas_versao": do_arquivo}  # as medidas atuais sao da versao que o arquivo diz
             modelo, total, rodadas = r.get("modelo"), r.get("total"), r.get("rodadas")
             jeito, como = _jeito_do_texto(r.get("jeito"))
+            if modelo in em_teste:
+                modelo, jeito, como = em_teste[modelo]["de"], modelo, str(r.get("jeito") or "").strip()
+            elif de_imitada.search(str(r.get("jeito") or "")):  # iria para a frente da nota do modelo inteiro
+                avisos.append(f"{modelo}: a nota é de um jeito em teste; escreva o id do jeito em modelo")
+                continue
             inteiro = lambda n: isinstance(n, int) and not isinstance(n, bool)  # noqa: E731
             do_modelo = [chave for chave in grupos if chave[0] == modelo]
             if destino is antigas and len(do_modelo) == 1:  # anotacao antiga, sem jeito ou total: valem os da medida atual
@@ -1165,12 +1268,10 @@ def importar_tarefas(dados: dict, conhecidos: set[str], fonte: str = "Estúdio")
                 destino.setdefault((modelo, jeito), []).append(_resumo_das_tarefas(r, como))
     for (modelo, jeito), lista in grupos.items():
         lista.sort(key=lambda x: (x.get("ferramentas_versao") or 0, x["acertos"], x["acertos_somados"]), reverse=True)  # empate: a ordem do arquivo
-        registro = lista[0] | {"fonte": str(dados.get("quem") or dados.get("fonte") or fonte)}
-        outras = lista[1:] + [x | {"anterior": True} for x in antigas.get((modelo, jeito), [])]
-        if outras:
-            registro["outras"] = [{k: x[k] for k in ("raciocinio", "limite_de_raciocinio", "ferramentas_versao", "acertos", "total", "rodadas",
-                                                      "acertos_somados", "segundos", "quando", "anterior") if k in x} for x in outras]
-        guardar(modelo, "tarefas_do_estudio", registro, jeito)
+        lista[0] = lista[0] | {"fonte": str(dados.get("quem") or dados.get("fonte") or fonte)}
+        do_modelo_guardado = (ler_medidas().get("modelos") or {}).get(modelo) or {}
+        ja = (do_modelo_guardado.get("tarefas_do_estudio") or {}).get(jeito)
+        guardar(modelo, "tarefas_do_estudio", _juntar_notas(lista, antigas.get((modelo, jeito), []), ja), jeito)
     return len(grupos), avisos
 
 
@@ -1290,6 +1391,11 @@ def main() -> int:
             houve_aviso |= bool(avisos)
             print(f"{Path(arquivo).name}: {guardados} resultado(s) guardado(s)." + "".join(f"\n  aviso: {x}" for x in avisos))
         return 1 if houve_aviso else 0
+    jeito = papeis.jeitos_em_teste().get(a.modelo)
+    if jeito:
+        with contextlib.nullcontext() if jeito["jeito"] == "processador" else placa_reservada(f"medindo {a.modelo}"):
+            print(json.dumps({a.modelo: medir_jeito(a.modelo, (lambda *x: None) if a.sem_guardar else None)}, ensure_ascii=False, indent=1))
+        return 0
     m = papeis.catalogo().get(a.modelo)
     if not m:
         print(f"{a.modelo} não está no catálogo.", file=sys.stderr)

@@ -1,5 +1,5 @@
 {
- "minimo": "2026.12.8",
+ "minimo": "2026.12.9",
  "perfil": "bolso",
  "o_que_e": "O contrato do Cofre reduzido ao que o produto leva: uma central que divide a placa de vídeo e um servidor de modelos no formato OpenAI, sem nada que seja só de uma máquina.",
  "autenticacao_aceita": [
@@ -20,7 +20,7 @@
   "No campo model do servidor de modelos, use o nome do papel. O modelo por trás pode mudar; o nome do papel não.",
   "Desligue ou descarregue só o que você ligou ou carregou.",
   "A reserva da placa é um acordo entre programas: o servidor de modelos não a consulta. Numa reserva para trabalho fora do servidor de modelos (render, transcrição), não chame o modelo enquanto ela durar.",
-  "Rodada longa com um modelo (testes, medidas, uma sessão do agente que não pode parar no meio): reserve o tamanho dele (vram_mb, em /api/modelos) antes de carregá-lo, diga o motivo, renove enquanto durar e libere no fim. Os outros programas esperam pelo tente_em_s.",
+  "Rodada longa com um modelo (testes, medidas, uma sessão do agente que não pode parar no meio): reserve o tamanho dele (vram_mb, em /api/modelos) antes de carregá-lo, diga o motivo, renove enquanto durar e libere no fim. Um jeito em teste só no processador tem vram_mb zero: não há o que reservar. Os outros programas esperam pelo tente_em_s.",
   "Sem reserva, um modelo parado pode sair da memória a pedido de outro programa. Ele volta sozinho no pedido seguinte; só o tempo de carga se perde.",
   "Antes de um pedido que vai carregar modelo (carregado falso em /api/modelos), olhe /api/gpu: havendo reserva de outro programa e o modelo não cabendo em disponivel_mb, espere a reserva vencer.",
   "Modelos em teste (em_teste em /api/modelos) são pedidos pelo id, um por vez, e descarregados no fim com /api/descarregar. Eles saem da lista sem aviso de quebra.",
@@ -80,6 +80,7 @@
     "modelos": "[{id, estado}] dos modelos abertos; vazio é normal. estado: loading (carregando), loaded (na placa) ou sleeping (parado há mais de 15 min: a placa já foi devolvida e ele acorda no próximo pedido)",
     "placa": "{vram_usada_gb, vram_total_gb, watts} ou nulo, com até 10 s de atraso",
     "memoria": "{ram_livre_gb, ram_total_gb}",
+    "motor": "o motor de IA em uso e a versão dele, como nas medidas da lista (ex.: llama.cpp b12138); nulo se não deu para ler",
     "reservas_gpu": "[{quem, vram_mb, prioridade, motivo, expira_em}]"
    },
    "nota": "Outros campos podem existir: ignore."
@@ -92,7 +93,7 @@
     "modelo": "{id, nome, parametros, quantizacao, formato, bytes, licenca, contexto, ferramentas, imagem, dimensao, vram_mb, medido_em, estado, carregado}",
     "estado": "unloaded, loading, loaded ou sleeping; nulo se o servidor de modelos não serve o modelo ou está desligado",
     "carregado": "verdadeiro só com estado loaded",
-    "em_teste": "[modelo]: candidatos baixados, fora dos papéis, que o servidor de modelos serve pelo id",
+    "em_teste": "[modelo]: modelos baixados, fora dos papéis do contrato, que o servidor de modelos serve pelo id para quem quiser medi-los. Um deles pode ser o mesmo modelo servido de outro jeito: aí traz variante_de (o id do modelo), jeito (processador ou cuda), limite_vram_mb (a placa imitada, ou nulo), ocupado_mb (quanto dessa placa está com outro programa, ou nulo) e inteiro (se ele coube inteiro nela; nulo sem medida ou só no processador), e vram_mb e medido_em são a medida desse jeito. Peça o de placa imitada sem outro modelo na memória. Para mandar a nota de um jeito, escreva o id dele em modelo",
     "servindo": "o id que responde pelo nome do papel agora; nulo com o chat desligado",
     "apelido_em_dia": "falso depois de uma troca de modelo, até o chat reiniciar: nesse intervalo use modelo.id"
    }

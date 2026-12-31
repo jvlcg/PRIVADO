@@ -225,6 +225,10 @@ def medidas_do_modelo(md: dict, motor: str, de_busca: bool, daqui: bool = True) 
             saida.append(_medida("cuda", "servidor-proprio" if nome == "padrao" else nome, v, motor))
     for limite, v in (md.get("limite_vram") or {}).items():
         saida.append(_medida("cuda", f"limite-{limite}", v, motor, teto=True, limite_vram_mb=int(limite)))
+    # O mesmo modelo servido de outro jeito, com id proprio (papeis.jeitos_em_teste) e com a parte de imagem: a variante e o id.
+    for ident, v in (md.get("jeitos") or {}).items():
+        saida.append(_medida(v.get("jeito") or ("cuda" if v.get("limite_vram_mb") else "processador"), ident, v, motor,
+                             teto=bool(v.get("limite_vram_mb")), limite_vram_mb=v.get("limite_vram_mb"), ocupado_mb=v.get("ocupado_mb")))
     if md.get("processador"):
         saida.append(_medida("processador", None, md["processador"], motor))
     for fios, v in (md.get("processador_fios") or {}).items():
@@ -254,12 +258,12 @@ def medidas_do_modelo(md: dict, motor: str, de_busca: bool, daqui: bool = True) 
         prova = {"transcricao": {"erro_de_palavras": v["erro_de_palavras"], "palavras": int(v.get("palavras") or 0)}} \
             if v.get("erro_de_palavras") is not None and v.get("palavras") else None
         saida.append(_medida(jeito, resto or None, v, motor, prova, teto=bool(resto) and daqui))
-    # As tarefas reais do Estudio, por jeito de rodar: a prova de grau 3.
+    # As tarefas reais do Estudio, por jeito de rodar: a prova de grau 3. A de um jeito em teste vai na medida dele, nunca na principal.
     for jeito, t in (md.get("tarefas_do_estudio") or {}).items():
-        principal = next((e for e in saida if e["jeito"] == jeito and e["variante"] is None), None)
-        if principal and isinstance(t, dict) and t.get("total"):
-            principal.setdefault("provas", {})["tarefas_do_estudio"] = t
-            principal["grau"] = 3
+        medida = next((e for e in saida if (e["jeito"] == jeito and e["variante"] is None) or e["variante"] == jeito), None)
+        if medida and isinstance(t, dict) and t.get("total"):
+            medida.setdefault("provas", {})["tarefas_do_estudio"] = t
+            medida["grau"] = 3
     # A ordem escondida: uma rodada por ordem. Informa; nenhum corte a le e ela nao muda o grau.
     for jeito, t in (md.get("ordem_escondida") or {}).items():
         principal = next((e for e in saida if e["jeito"] == jeito and e["variante"] is None), None)
